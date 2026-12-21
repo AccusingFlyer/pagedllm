@@ -18,5 +18,5 @@
 2. Milestone 1: safetensors loader, `config.json` parsing, CPU reference engine, logits compared with Hugging Face.
 
 ## Notes
-- Cloud sessions block huggingface.co by default. Without it, test with a tiny random model in the cloud and real weights on Kaggle.
+- The owner's cloud environment allows huggingface.co and us.aws.cdn.hf.co (the weight file server). If a download is refused, a new CDN host is the likely cause.
 - Cloud nvcc is 12.0 and needs g++-12 as host compiler; `scripts/check.sh` handles that.
