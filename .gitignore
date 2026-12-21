@@ -5,3 +5,5 @@ build*/
 models/
 __pycache__/
 .venv/
+# Tiny random test models are the exception.
+!tests/data/**/*.safetensors

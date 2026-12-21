@@ -1,0 +1,31 @@
+Internal ctest changing into directory: /tmp/tmp.xpeQ0VZowt/build
+UpdateCTestConfiguration  from :/tmp/tmp.xpeQ0VZowt/build/DartConfiguration.tcl
+UpdateCTestConfiguration  from :/tmp/tmp.xpeQ0VZowt/build/DartConfiguration.tcl
+Test project /tmp/tmp.xpeQ0VZowt/build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 2
+    Start 2: cuda_ops
+
+2: Test command: /tmp/tmp.xpeQ0VZowt/build/test_cuda_ops
+2: Working Directory: /tmp/tmp.xpeQ0VZowt/build
+2: Test timeout computed to be: 10000000
+2: axpy n=0 max abs error vs CPU: 0
+2: axpy n=1 max abs error vs CPU: 1.19209e-07
+2: axpy n=255 max abs error vs CPU: 1.90735e-06
+2: axpy n=256 max abs error vs CPU: 1.90735e-06
+2: axpy n=257 max abs error vs CPU: 1.90735e-06
+2: axpy n=1000003 max abs error vs CPU: 1.90735e-06
+2: cuda_ops: 12 checks, 0 failures
+1/1 Test #2: cuda_ops .........................   Passed    0.46 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+gpu    =   0.46 sec*proc (1 test)
+
+Total Test time (real) =   0.46 sec

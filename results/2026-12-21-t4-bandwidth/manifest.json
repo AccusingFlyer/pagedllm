@@ -1,0 +1,48 @@
+{
+  "commit": "99c71425b94d75109b7433b64823f6d1336398b4",
+  "started_utc": "2026-12-21T23:18:46Z",
+  "finished_utc": "2026-12-21T23:19:01Z",
+  "gpus": [
+    "Tesla T4"
+  ],
+  "driver": "580.82.07",
+  "all_passed": true,
+  "steps": [
+    {
+      "step": "check_gpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "0"
+    },
+    {
+      "step": "tools",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "0"
+    },
+    {
+      "step": "build",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "11"
+    },
+    {
+      "step": "test_cpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "1"
+    },
+    {
+      "step": "test_gpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "0"
+    },
+    {
+      "step": "bench_bandwidth",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "2"
+    }
+  ]
+}

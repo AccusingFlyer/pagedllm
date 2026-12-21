@@ -1,0 +1,14 @@
+{
+  "commit": "e8a0a88dfa76c855cbc452212115775a521118be",
+  "backend": "cpu",
+  "precision": "fp32",
+  "tolerance": 0.001,
+  "prompts": 8,
+  "logits_compared": 144643072,
+  "logits_over_tolerance": 0,
+  "max_abs_error": 0.000326157,
+  "mean_abs_error": 5.95683e-06,
+  "greedy_tokens": 251,
+  "greedy_prompts_matching": 8,
+  "smallest_top2_gap": 0.00886917
+}

@@ -13,15 +13,31 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 enable_testing()
 
 # CPU reference backend. Every CUDA kernel is tested against it.
-add_library(pagedllm_cpu src/cpu_ops.cpp)
+add_library(pagedllm_cpu src/config.cpp src/cpu_model.cpp src/cpu_ops.cpp src/json.cpp
+                         src/safetensors.cpp)
 target_include_directories(pagedllm_cpu PUBLIC include)
 target_compile_options(pagedllm_cpu PRIVATE -Wall -Wextra)
+find_package(OpenMP COMPONENTS CXX)  # optional: spreads the CPU math over all cores
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(pagedllm_cpu PRIVATE OpenMP::OpenMP_CXX)
+endif()
 
-add_executable(test_cpu_ops tests/test_cpu_ops.cpp)
-target_link_libraries(test_cpu_ops PRIVATE pagedllm_cpu)
-target_compile_options(test_cpu_ops PRIVATE -Wall -Wextra)
+add_executable(pagedllm src/main.cpp)
+target_link_libraries(pagedllm PRIVATE pagedllm_cpu)
+
+foreach(name cpu_ops loader reference)
+  add_executable(test_${name} tests/test_${name}.cpp)
+  target_link_libraries(test_${name} PRIVATE pagedllm_cpu)
+  target_compile_options(test_${name} PRIVATE -Wall -Wextra)
+endforeach()
 add_test(NAME cpu_ops COMMAND test_cpu_ops)
-set_tests_properties(cpu_ops PROPERTIES LABELS cpu)
+add_test(NAME loader COMMAND test_loader)
+# Tiny random models checked against Hugging Face output (tools/make_reference.py).
+foreach(kind tied untied)
+  set(dir ${CMAKE_SOURCE_DIR}/tests/data/tiny_qwen2/${kind})
+  add_test(NAME reference_${kind} COMMAND test_reference ${dir} ${dir}/reference.safetensors 5e-5)
+endforeach()
+set_tests_properties(cpu_ops loader reference_tied reference_untied PROPERTIES LABELS cpu)
 
 if(PAGEDLLM_CUDA)
   # sm_75 = Turing (Tesla T4), the GPU all results are measured on.

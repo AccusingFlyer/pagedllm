@@ -1,0 +1,15 @@
+{
+  "benchmark": "memory_bandwidth",
+  "commit": "99c71425b94d75109b7433b64823f6d1336398b4",
+  "gpu": "Tesla T4",
+  "driver": "580.82.07",
+  "ecc_enabled": true,
+  "buffer_bytes": 1073741824,
+  "passes_per_run": 8,
+  "runs": 10,
+  "unit": "GB/s (1e9 bytes)",
+  "results": {
+    "device_read": {"median": 269.353, "min": 269.115, "max": 269.628, "samples": [269.349, 269.508, 269.284, 269.328, 269.115, 269.208, 269.357, 269.444, 269.628, 269.591]},
+    "device_copy_read_plus_write": {"median": 231.224, "min": 231.087, "max": 231.397, "samples": [231.397, 231.087, 231.268, 231.235, 231.161, 231.315, 231.251, 231.196, 231.213, 231.097]}
+  }
+}
