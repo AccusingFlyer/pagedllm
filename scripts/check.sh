@@ -13,4 +13,8 @@ fi
 cmake -S . -B build "${flags[@]}"
 cmake --build build -j "$(nproc)"
 ctest --test-dir build --output-on-failure
+# The CUDA kernels again, run on the CPU by the emulator in tests/emu, with memory checks.
+cmake -S . -B build-emu -DPAGEDLLM_EMULATE=ON -DPAGEDLLM_ASAN=ON
+cmake --build build-emu -j "$(nproc)"
+ctest --test-dir build-emu -L gpu --output-on-failure --no-tests=error
 bash tests/test_kaggle_harness.sh

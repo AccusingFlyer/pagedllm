@@ -4,6 +4,8 @@
 #include <cmath>
 #include <vector>
 
+#include "pagedllm/sampling.h"
+
 namespace pagedllm::cpu {
 
 void axpy(float a, const float* x, float* y, std::size_t n) {
@@ -94,6 +96,15 @@ void swiglu(const float* gate, const float* up, std::size_t n, float* h) {
 
 std::size_t argmax(const float* x, std::size_t n) {
   return static_cast<std::size_t>(std::max_element(x, x + n) - x);
+}
+
+std::size_t sample(const float* x, std::size_t n, float temperature, std::uint64_t seed) {
+  if (temperature == 0) return argmax(x, n);
+  // Gumbel-max trick, see kernels/sample.cu.
+  std::vector<float> noisy(n);
+  for (std::size_t i = 0; i < n; ++i)
+    noisy[i] = x[i] / temperature - std::log(-std::log(uniform_at(seed, static_cast<std::uint32_t>(i))));
+  return argmax(noisy.data(), n);
 }
 
 }  // namespace pagedllm::cpu

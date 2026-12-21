@@ -65,6 +65,26 @@ float f16_to_f32(std::uint16_t v) {
   return from_bits(sign | ((exp + 112) << 23) | (frac << 13));        // 112 = 127 - 15
 }
 
+std::uint16_t f32_to_f16(float v) {
+  std::uint32_t bits;
+  std::memcpy(&bits, &v, sizeof bits);
+  const std::uint32_t sign = (bits >> 16) & 0x8000;
+  bits &= 0x7FFFFFFF;
+  if (bits > 0x7F800000) return static_cast<std::uint16_t>(sign | 0x7E00);   // NaN
+  if (bits >= 0x477FF000) return static_cast<std::uint16_t>(sign | 0x7C00);  // rounds to infinity
+  if (bits < 0x33000000) return static_cast<std::uint16_t>(sign);            // rounds to zero
+  // Shift the significand down to FP16 precision, then round on what fell off.
+  const std::uint32_t exp = bits >> 23;
+  const std::uint32_t frac = (bits & 0x7FFFFF) | 0x800000;
+  const std::uint32_t shift = exp < 113 ? 126 - exp : 13;  // subnormal results lose more bits
+  std::uint32_t out = frac >> shift;
+  const std::uint32_t rest = frac & ((1u << shift) - 1), halfway = 1u << (shift - 1);
+  if (rest > halfway || (rest == halfway && (out & 1))) ++out;
+  // Normal results still contain the implicit leading 1, which adds one to the exponent.
+  if (exp >= 113) out += (exp - 113) << 10;
+  return static_cast<std::uint16_t>(sign | out);
+}
+
 std::size_t TensorView::numel() const {
   std::size_t n = 1;
   for (std::size_t d : shape) n *= d;
@@ -86,6 +106,24 @@ std::vector<float> TensorView::to_f32() const {
     default:
       throw std::runtime_error("expected a float tensor");
   }
+  return out;
+}
+
+std::vector<std::uint16_t> TensorView::to_f16() const {
+  std::vector<std::uint16_t> out(numel());
+  if (dtype == DType::F16) {
+    if (bytes) std::memcpy(out.data(), data, bytes);
+    return out;
+  }
+  if (dtype != DType::BF16 && dtype != DType::F32) throw std::runtime_error("expected a float tensor");
+  bool overflow = false;
+#pragma omp parallel for schedule(static) reduction(|| : overflow)
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    const float v = dtype == DType::BF16 ? bf16_to_f32(load<std::uint16_t>(data, i)) : load<float>(data, i);
+    out[i] = f32_to_f16(v);
+    overflow = overflow || (out[i] & 0x7C00) == 0x7C00;
+  }
+  if (overflow) throw std::runtime_error("weight is NaN or too large for FP16");
   return out;
 }
 

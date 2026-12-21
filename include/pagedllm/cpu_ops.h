@@ -2,6 +2,7 @@
 // Reference math in plain C++. Every CUDA kernel is tested against these.
 // Matrices are row-major: x[n, d] is n rows of d values.
 #include <cstddef>
+#include <cstdint>
 
 namespace pagedllm::cpu {
 
@@ -37,5 +38,8 @@ void softmax(float* x, std::size_t n);
 
 // Index of the largest value; the lowest index wins ties.
 std::size_t argmax(const float* x, std::size_t n);
+
+// Draws an index from softmax(x / temperature). Temperature 0 means argmax.
+std::size_t sample(const float* x, std::size_t n, float temperature, std::uint64_t seed);
 
 }  // namespace pagedllm::cpu

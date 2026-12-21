@@ -1,6 +1,6 @@
-// test_reference MODEL_DIR REFERENCE.safetensors TOLERANCE [RESULT.json]
+// test_reference cpu|cuda MODEL_DIR REFERENCE.safetensors TOLERANCE [RESULT.json]
 //
-// Compares the CPU engine with Hugging Face outputs from tools/make_reference.py.
+// Compares an engine with Hugging Face outputs from tools/make_reference.py.
 // For each prompt N the reference holds:
 //   N.prompt [P], N.greedy [G]   token IDs
 //   N.logits [P + G - 1, vocab]  logits at every position of prompt + greedy
@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <exception>
 #include <functional>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -16,6 +17,9 @@
 #include "pagedllm/cpu_model.h"
 #include "pagedllm/cpu_ops.h"
 #include "pagedllm/safetensors.h"
+#if defined(PAGEDLLM_HAS_CUDA)
+#include "pagedllm/cuda_model.h"
+#endif
 #include "test_util.h"
 
 using namespace pagedllm;
@@ -36,11 +40,80 @@ static void compare(const float* got, const float* want, std::size_t n, float to
   d.count += n;
 }
 
+// One sequence on either backend. Tokens go in; logits for each of them come out.
+class Engine {
+ public:
+  virtual ~Engine() = default;
+  virtual const ModelConfig& config() const = 0;
+  virtual void reset() = 0;
+  virtual std::vector<float> forward(const std::vector<std::int64_t>& tokens) = 0;
+};
+
+class CpuEngine : public Engine {
+ public:
+  explicit CpuEngine(const std::string& dir) : model_(CpuModel::load(dir)) {}
+  const ModelConfig& config() const override { return model_.config(); }
+  void reset() override { cache_ = {}; }
+  std::vector<float> forward(const std::vector<std::int64_t>& tokens) override {
+    return model_.forward(tokens, cache_, false);
+  }
+
+ private:
+  CpuModel model_;
+  CpuKvCache cache_;
+};
+
+#if defined(PAGEDLLM_HAS_CUDA)
+class CudaEngine : public Engine {
+ public:
+  explicit CudaEngine(const std::string& dir) : model_(dir, options(dir)), table_(model_.max_blocks()) {
+    // Reversed, so that using block numbers without the table would fail.
+    for (std::size_t i = 0; i < table_.size(); ++i) table_[i] = static_cast<int>(table_.size() - 1 - i);
+  }
+  const ModelConfig& config() const override { return model_.config(); }
+  void reset() override { length_ = 0; }
+  std::vector<float> forward(const std::vector<std::int64_t>& tokens) override {
+    StepInput in;
+    in.block_table = table_;
+    for (const std::int64_t t : tokens) {
+      in.output_rows.push_back(static_cast<int>(in.token.size()));
+      in.token.push_back(static_cast<int>(t));
+      in.sequence.push_back(0);
+      in.position.push_back(length_++);
+    }
+    return model_.logits(in);
+  }
+
+ private:
+  static CudaModelOptions options(const std::string& dir) {
+    CudaModelOptions o;
+    const auto limit = ModelConfig::load(dir + "/config.json").max_positions;
+    o.max_length = static_cast<int>(std::min<std::size_t>(192, limit));
+    o.max_rows = o.max_length;
+    o.block_size = 16;
+    o.num_blocks = o.max_length / o.block_size;
+    return o;
+  }
+  CudaModel model_;
+  std::vector<int> table_;
+  int length_ = 0;
+};
+#endif
+
+static std::unique_ptr<Engine> make_engine(const std::string& backend, const std::string& dir) {
+  if (backend == "cpu") return std::make_unique<CpuEngine>(dir);
+#if defined(PAGEDLLM_HAS_CUDA)
+  if (backend == "cuda") return std::make_unique<CudaEngine>(dir);
+#endif
+  throw std::invalid_argument("unknown backend " + backend);
+}
+
 static int run(int argc, char** argv) {
-  const auto model = CpuModel::load(argv[1]);
-  const SafeTensors ref(argv[2]);
-  const float tol = std::strtof(argv[3], nullptr);
-  const std::size_t vocab = model.config().vocab_size;
+  const std::string backend = argv[1];
+  const auto engine = make_engine(backend, argv[2]);
+  const SafeTensors ref(argv[3]);
+  const float tol = std::strtof(argv[4], nullptr);
+  const std::size_t vocab = engine->config().vocab_size;
 
   Diff total;
   std::size_t prompts = 0, greedy_matches = 0, greedy_tokens = 0;
@@ -58,22 +131,28 @@ static int run(int argc, char** argv) {
     // Every position at once, then the same through the KV cache in uneven pieces.
     Diff whole, pieces;
     {
-      CpuKvCache cache;
-      const auto got = model.forward(sequence, cache, false);
+      engine->reset();
+      const auto got = engine->forward(sequence);
       compare(got.data(), want.data(), want.size(), tol, whole);
     }
     {
-      CpuKvCache cache;
+      engine->reset();
       for (std::size_t at = 0, len = 1; at < sequence.size(); at += len, len = len % 7 + 1) {
         len = std::min(len, sequence.size() - at);
-        const auto got = model.forward({sequence.begin() + at, sequence.begin() + at + len}, cache, false);
+        const auto got = engine->forward({sequence.begin() + at, sequence.begin() + at + len});
         compare(got.data(), &want[at * vocab], got.size(), tol, pieces);
       }
     }
     CHECK(whole.bad == 0, "prompt %s: %zu logits off by more than %g", p.c_str(), whole.bad, tol);
     CHECK(pieces.bad == 0, "prompt %s, cached: %zu logits off by more than %g", p.c_str(), pieces.bad, tol);
 
-    const auto got = model.generate(prompt, greedy.size(), -1);
+    std::vector<std::int64_t> got, next = prompt;
+    engine->reset();
+    while (got.size() < greedy.size()) {
+      const auto logits = engine->forward(next);
+      got.push_back(static_cast<std::int64_t>(cpu::argmax(&logits[logits.size() - vocab], vocab)));
+      next = {got.back()};
+    }
     CHECK(got == greedy, "prompt %s: greedy tokens differ", p.c_str());
     greedy_matches += got == greedy;
     greedy_tokens += greedy.size();
@@ -98,17 +177,18 @@ static int run(int argc, char** argv) {
   std::printf("max error %.3g, mean error %.3g, smallest top-2 gap %.3g\n", total.max,
               total.sum / total.count, smallest_gap);
 
-  if (argc > 4) {
+  if (argc > 5) {
     const char* commit = std::getenv("PAGEDLLM_COMMIT");
-    std::FILE* f = std::fopen(argv[4], "w");
-    if (!f) throw std::runtime_error(std::string("cannot write ") + argv[4]);
+    std::FILE* f = std::fopen(argv[5], "w");
+    if (!f) throw std::runtime_error(std::string("cannot write ") + argv[5]);
     std::fprintf(f,
-                 "{\n  \"commit\": \"%s\",\n  \"backend\": \"cpu\",\n  \"precision\": \"fp32\",\n"
+                 "{\n  \"commit\": \"%s\",\n  \"backend\": \"%s\",\n  \"precision\": \"%s\",\n"
                  "  \"tolerance\": %g,\n  \"prompts\": %zu,\n  \"logits_compared\": %zu,\n"
                  "  \"logits_over_tolerance\": %zu,\n  \"max_abs_error\": %.6g,\n"
                  "  \"mean_abs_error\": %.6g,\n  \"greedy_tokens\": %zu,\n"
                  "  \"greedy_prompts_matching\": %zu,\n  \"smallest_top2_gap\": %.6g\n}\n",
-                 commit ? commit : "unknown", tol, prompts, total.count, total.bad, total.max,
+                 commit ? commit : "unknown", backend.c_str(),
+                 backend == "cpu" ? "fp32" : "fp16 weights and KV cache, fp32 activations", tol, prompts, total.count, total.bad, total.max,
                  total.sum / total.count, greedy_tokens, greedy_matches, smallest_gap);
     std::fclose(f);
   }
@@ -116,10 +196,13 @@ static int run(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
-  if (argc < 4 || argc > 5) {
-    std::fprintf(stderr, "usage: %s MODEL_DIR REFERENCE.safetensors TOLERANCE [RESULT.json]\n", argv[0]);
+  if (argc < 5 || argc > 6) {
+    std::fprintf(stderr, "usage: %s cpu|cuda MODEL_DIR REFERENCE.safetensors TOLERANCE [RESULT.json]\n", argv[0]);
     return 2;
   }
+#if defined(PAGEDLLM_HAS_CUDA)
+  if (std::string(argv[1]) == "cuda" && cuda_device_count() == 0) return test::no_gpu();
+#endif
   try {
     return run(argc, argv);
   } catch (const std::exception& e) {
