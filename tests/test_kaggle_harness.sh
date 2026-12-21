@@ -52,8 +52,8 @@ sleep 0.3
 kill -TERM "$pid"; wait "$pid" || true
 expect "$TMP/o4/results.zip" 's == {"interrupted": "FAIL"}'
 
-# 5. The notebook is valid and its code parses.
-python3 - "$REPO/kaggle/run.ipynb" <<'PY'
+# 5. The notebooks are valid and their code parses.
+for nb in run colab; do python3 - "$REPO/kaggle/$nb.ipynb" <<'PY'
 import ast, json, sys
 nb = json.load(open(sys.argv[1]))
 code = [c for c in nb["cells"] if c["cell_type"] == "code"]
@@ -61,4 +61,5 @@ assert code
 for c in code:
     ast.parse("".join(c["source"]))
 PY
+done
 echo "kaggle harness: all checks passed"

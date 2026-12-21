@@ -11,7 +11,7 @@
 - `bench/bench_bandwidth.cu`, the T4 memory bandwidth measurement.
 
 ## Waiting on the owner
-- One-time Kaggle setup, first run, and `results.zip` back in the chat.
+- First GPU run and `results.zip` back in the chat. Kaggle refused with "Your account is too new to run notebooks", so this run uses the Colab backup, `kaggle/colab.ipynb`. The Kaggle notebook is imported; retry it later.
 
 ## Next
 1. Check `results.zip`; save the bandwidth result under `results/`; close milestone 0.
