@@ -50,7 +50,7 @@ def reference(model, prompts, eos):
 
 
 def tiny(out_dir):
-    torch.manual_seed(0)
+    torch.manual_seed(1)  # chosen so no top-2 gap is close to rounding error
     for name, tied in [("tied", True), ("untied", False)]:
         config = Qwen2Config(
             vocab_size=96, hidden_size=48, intermediate_size=80, num_hidden_layers=2,
@@ -58,7 +58,12 @@ def tiny(out_dir):
             tie_word_embeddings=tied, initializer_range=0.2,
         )
         d = os.path.join(out_dir, name)
-        Qwen2ForCausalLM(config).to(torch.bfloat16).save_pretrained(d)
+        model = Qwen2ForCausalLM(config)
+        for key, param in model.named_parameters():
+            if key.endswith("bias"):  # zero by default, which would hide bias bugs
+                torch.nn.init.normal_(param, std=0.5)
+        model.to(torch.bfloat16).save_pretrained(d)
+        os.remove(os.path.join(d, "generation_config.json"))
         model = Qwen2ForCausalLM.from_pretrained(d, dtype=torch.float32).eval()
         prompts = [torch.randint(0, 96, (n,)).tolist() for n in (1, 7, 20)]
         save_file(reference(model, prompts, -1), os.path.join(d, "reference.safetensors"))
