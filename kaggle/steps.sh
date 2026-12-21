@@ -5,7 +5,7 @@
 export PAGEDLLM_REQUIRE_GPU=1   # a GPU test that skips itself is a failure here
 
 check_gpu() {
-  nvidia-smi || { echo "No GPU. In the notebook: Settings > Accelerator > GPU T4 x2."; return 1; }
+  nvidia-smi || { echo "No GPU. Kaggle: Settings > Accelerator > GPU T4 x2. Colab: Runtime > Change runtime type > T4 GPU."; return 1; }
   nvidia-smi --query-gpu=name --format=csv,noheader | head -1 | grep -q "T4" ||
     { echo "Expected a Tesla T4: results on another GPU are not comparable."; return 1; }
 }
