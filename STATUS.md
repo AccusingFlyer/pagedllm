@@ -10,7 +10,7 @@
 | 5 | Profile and optimize | Done. FP16 at 32 users, without HTTP: 125 to 740 tok/s. The story is in section 5 of the study guide |
 | 6 | Comparison with vLLM and llama.cpp | Done. `results/2026-12-22-final-comparison/` |
 | 7 | README, study guide, resume bullets | Done |
-| 8 | Upstream pull request | Not started. Needs the owner: see handoff section 9 |
+| 8 | Upstream pull request | Not started. Needs the owner: see the Git rules in `CLAUDE.md` |
 
 The final numbers are in `results/2026-12-22-final-comparison/`. Earlier rounds: `results/2026-12-22-t4-first-engine-run/`, `results/2026-12-22-t4-staged-weights/` and `results/2026-12-22-t4-third-engine-run/`. Perplexity on WikiText-2 (65,472 tokens): 1.5B FP16 10.84, INT4 calibrated 11.24, INT4-all calibrated 11.35. Weights: 3.09, 1.29 and 0.97 GB.
 
