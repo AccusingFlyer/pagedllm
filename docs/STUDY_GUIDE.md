@@ -2,8 +2,6 @@
 
 This explains how pagedllm works, for someone who knows arrays, maps and queues but has never programmed a GPU. Read it with the code open. Every section names the file it describes.
 
-**Status:** parts marked *pending* need GPU measurements that have not been taken yet. They are left open rather than filled with guesses.
-
 Contents: [1. The big picture](#1-the-big-picture) · [2. GPU basics](#2-gpu-basics-in-ten-minutes) · [3. Components](#3-components) · [4. Design decisions](#4-design-decisions) · [5. The bottleneck story](#5-the-bottleneck-story) · [6. Interview questions](#6-interview-questions) · [7. Exercises](#7-exercises)
 
 ---
@@ -280,6 +278,8 @@ Two ideas here are worth remembering.
 | Calibrate INT4 on sample text | Treat all weights alike | Inputs differ a lot in size, so equal treatment spends precision where it does not matter |
 | Gumbel-max sampling | Sort, then walk the running total | Sorting 151,936 values per token is slow on a GPU |
 | One service thread owns the engine | A lock around the engine | With a lock, requests would take turns instead of sharing a batch |
+| Time the kernels at startup | Fixed rules for which kernel to use | My rules were wrong twice. The best kernel depends on matrix size, row count and format |
+| At most 128 prompt tokens per step | Larger steps | Larger steps give about 5% more throughput but make the worst pauses over 3 times longer |
 | CPU backend kept simple and slow | Optimize it | Its only job is to be obviously right |
 
 ---
@@ -345,11 +345,29 @@ With few rows, all four warps of a block read the same rows of `x`. Copying thos
 
 ### Letting the engine choose
 
-After three rounds of picking settings by hand, the pattern was clear: the fastest kernel depends on the matrix size, the number of rows and the weight format, and guesses are often wrong. So at startup the engine now times all its kernels on each kind of matrix for 1, 2, 4, 8, ... rows, and remembers the winner. The price is that rounding can differ with the number of users, because different kernels add in a different order. Setting `--tensor-core-rows 0` turns this off and makes batched output identical again. *Pending: the numbers after this change.*
+After three rounds of picking settings by hand, the pattern was clear: the fastest kernel depends on the matrix size, the number of rows and the weight format, and guesses are often wrong. So at startup the engine now times all its kernels on each kind of matrix for 1, 2, 4, 8, ... rows, and remembers the winner. The price is that rounding can differ with the number of users, because different kernels add in a different order. Setting `--tensor-core-rows 0` turns this off and makes batched output identical again.
+
+### Where it ended up
+
+From `results/2026-12-22-final-comparison`. The engine alone, 64 prompt and 64 output tokens:
+
+| FP16, output tokens per second | 8 users | 32 users |
+|---|---|---|
+| Regular cores | 107.8 | 125.2 |
+| First tensor core version | 197.1 | 533.3 |
+| Final version | 321.5 | 740.0 |
+
+INT4 also recovered: 732 tokens per second at 32 users, against 686 before the change that slowed it down.
+
+With 8 rows the largest matmul now reads weights at 194 GB/s, up from 111. At 512 rows it reaches 8.9 TFLOP/s, up from 6.6.
+
+### What is still slow
+
+Matmuls still take about 90% of the GPU time at 32 users. The T4 is rated at 65 TFLOP/s for FP16, so the kernel is far from the hardware's limit, and vLLM's higher throughput shows there is room. One possible reason is that every tensor core instruction needs its inputs loaded into registers first, and this kernel does nearly as many loads as multiplications. I have not measured that split. A single INT4 user gets only 39% of the memory limit: there, unpacking the weights and the launch cost of over 360 kernels per token matter more than reading.
 
 ### The pause caused by other people's prompts
 
-At 32 users, half of all tokens came within 35 ms, but the slowest 1% took 266 ms. Those are the steps that also process a new prompt. The engine allowed 512 rows per step, and a full step takes that long.
+At 32 users, half of all tokens came within 35 ms, but the slowest 1% took 266 ms or more. Those are the steps that also process a new prompt. The engine allowed 512 rows per step, and a full step takes that long.
 
 Limiting a step to 128 rows splits prompts into smaller chunks:
 
@@ -461,7 +479,7 @@ Launching returns before the kernel finishes, so synchronize before starting and
 ### Hard
 
 **29. Tensor cores are much faster. Why not always use them?**
-They speed up arithmetic, not memory. With one row the kernel is waiting for weights, so there is nothing to gain. They also need FP16 inputs, which costs a conversion pass and some accuracy.
+They speed up arithmetic, not memory. With one row the kernel is waiting for weights, so there is nothing to gain. They also need FP16 inputs, which costs a conversion pass and some accuracy. In my measurements regular cores win for 1 row, and tensor cores from about 4 rows up.
 
 **30. How do you use FP16 tensor cores when activations can exceed 65,504?**
 Divide each row by its largest magnitude, multiply, then scale back. The product is linear in the row, so this is exact apart from rounding.
@@ -475,8 +493,8 @@ Floating-point addition is not associative. A different kernel adds in a differe
 **33. How would you find the bottleneck?**
 Measure before guessing. Time each kernel with GPU events, find the largest share, then compare its achieved GB/s and GFLOP/s with the measured limits. That says whether it is memory-bound or compute-bound, and so what kind of fix can work.
 
-**34. Why would vLLM be faster?**
-It uses years of tuned kernels, compiled graphs and work done in parallel with the GPU, such as preparing the next step while this one runs. This engine waits for each step to finish before planning the next.
+**34. vLLM reached 1,378 tokens per second at 64 users and you reached 763. Why?**
+Matmuls are about 90% of my GPU time, so the difference is mostly there. My best kernel reaches 8.9 TFLOP/s of the T4's rated 65 for FP16. vLLM runs on PyTorch, whose matmuls come from NVIDIA's own tuned library, and it compiles the model into larger fused graphs. It also prepares work on the CPU while the GPU runs, and my engine waits for each step to finish. I did not profile vLLM, so the split between those causes is my reasoning and not a measurement.
 
 **35. What is the cost of planning steps on the CPU?**
 The GPU idles while the CPU plans and uploads. Planning is cheap here, but it matters more as steps get shorter. The fix is to plan step N+1 while step N runs.

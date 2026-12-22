@@ -1,0 +1,24 @@
+{
+  "benchmark": "engine",
+  "commit": "0a07b74fc9e69e3b5179b9523c80d781d146c968",
+  "gpu": "Tesla T4",
+  "driver": "580.82.07",
+  "model": "Qwen2.5-1.5B-Instruct",
+  "precision": "int4-all",
+  "calibrated": false,
+  "tensor_core_rows": -1,
+  "tuning": "256x1536 int4: 1=regular 2=regular 4=6 8=6 16=6 32=6 64=6 128=7 256=7 512=9; 1536x1536 int4: 1=regular 2=regular 4=6 8=6 16=6 32=7 64=7 128=9 256=8 512=9; 1536x8960 int4: 1=regular 2=regular 4=6 8=6 16=6 32=2 64=3 128=9 256=9 512=9; 8960x1536 int4: 1=regular 2=regular 4=1 8=1 16=1 32=3 64=3 128=9 256=9 512=9; 151936x1536 int4: 1=regular 2=6 4=1 8=1 16=1 32=7 64=7; ",
+  "prompt_tokens": 64,
+  "output_tokens": 64,
+  "max_rows_per_step": 512,
+  "runs": 3,
+  "weight_gb": 0.9653,
+  "kv_pool_gb": 0.1321,
+  "gpu_memory_gb": 1.5822,
+  "bandwidth_gb_per_s": 269.888,
+  "results": [
+    {"concurrency": 1, "requests_per_run": 4, "output_tokens_per_s": {"median": 102.2072, "min": 102.1267, "max": 102.7572}, "ttft_ms": {"p50": 45.276, "p99": 45.953}, "itl_ms": {"p50": 9.2782, "p99": 9.5975}, "kernel_ms": {"add": 1.387, "attention": 116.785, "embed": 3.352, "kv_store": 36.317, "linear_attn": 480.734, "linear_mlp": 1345.735, "linear_output": 187.995, "norm": 134.106, "rope": 39.713, "sample": 64.058, "swiglu": 39.885}},
+    {"concurrency": 8, "requests_per_run": 16, "output_tokens_per_s": {"median": 333.8448, "min": 332.1000, "max": 334.3789}, "ttft_ms": {"p50": 215.916, "p99": 217.557}, "itl_ms": {"p50": 20.9160, "p99": 21.8389}, "kernel_ms": {"add": 0.715, "attention": 107.121, "embed": 2.060, "kv_store": 17.367, "linear_attn": 508.053, "linear_mlp": 2056.609, "linear_output": 269.918, "norm": 69.442, "rope": 19.572, "sample": 30.931, "swiglu": 34.741}},
+    {"concurrency": 32, "requests_per_run": 64, "output_tokens_per_s": {"median": 732.4271, "min": 727.2139, "max": 739.7232}, "ttft_ms": {"p50": 227.436, "p99": 953.032}, "itl_ms": {"p50": 30.0096, "p99": 226.2014}, "kernel_ms": {"add": 1.043, "attention": 185.538, "embed": 2.807, "kv_store": 20.233, "linear_attn": 843.671, "linear_mlp": 3977.539, "linear_output": 369.059, "norm": 92.640, "rope": 25.440, "sample": 34.352, "swiglu": 96.932}}
+  ]
+}

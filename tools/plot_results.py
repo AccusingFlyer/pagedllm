@@ -1,8 +1,8 @@
 """Draws the README charts from benchmark result files. Every point is read from
 a file; nothing is typed in here.
 
-  python tools/plot_results.py throughput OUT.svg http_*.json
-  python tools/plot_results.py roofline OUT.svg kernels.json bandwidth.json
+  python tools/plot_results.py throughput OUT.png http_*.json
+  python tools/plot_results.py matmul OUT.png FIRST_kernels.json LAST_kernels.json bandwidth.json
 """
 import json
 import sys
@@ -16,8 +16,6 @@ SURFACE, INK, MUTED, GRID = "#ffffff", "#191919", "#666666", "#e4e4e4"
 # Fixed color per entity, whichever files are given.
 SERVERS = {"pagedllm": "#257de0", "vllm": "#f47230", "llama.cpp": "#00b894"}
 SERVER_NAMES = {"pagedllm": "pagedllm", "vllm": "vLLM", "llama.cpp": "llama.cpp"}
-KERNELS = {"fp16": ("FP16, regular cores", "#257de0"), "fp16_tensor_core": ("FP16, tensor cores", "#f47230")}
-
 plt.rcParams.update({"font.size": 11, "font.family": "sans-serif", "text.color": INK, "axes.labelcolor": MUTED,
                      "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID, "svg.fonttype": "path"})
 
@@ -71,40 +69,50 @@ def throughput(out, paths):
     fig.suptitle(f"{r['model']} on one Tesla T4, {r['prompt_tokens']} prompt and {r['output_tokens']} output tokens, "
                  f"median of {r['runs']} runs", x=0.01, ha="left", fontsize=11, color=MUTED)
     fig.tight_layout()
-    fig.savefig(out)
+    fig.savefig(out, dpi=170)
 
 
-def roofline(out, paths):
-    kernels, bandwidth = map(load, paths)
+def matmul(out, paths):
+    """Speed of the largest FP16 matmul against the memory limit, before and after."""
+    first, last, bandwidth = map(load, paths)
     limit = bandwidth["results"]["device_read"]["median"]
-    fig, ax = plt.subplots(figsize=(7, 4.6), facecolor=SURFACE)
+
+    def best(result, matches):
+        speed = {}
+        for r in result["results"]:
+            if r["shape"] == "8960x1536" and matches(r["kernel"]):
+                speed[r["rows"]] = max(speed.get(r["rows"], 0), r["gflops"])
+        return sorted(speed), [speed[n] for n in sorted(speed)]
+
+    series = [
+        ("Tensor cores, final version", "#257de0", best(last, lambda k: k.startswith("fp16_tensor_core"))),
+        ("Tensor cores, first version", "#f47230", best(first, lambda k: k == "fp16_tensor_core")),
+        ("Regular cores", "#00b894", best(first, lambda k: k == "fp16")),
+    ]
+    fig, ax = plt.subplots(figsize=(7.4, 4.8), facecolor=SURFACE)
     style(ax)
-    intensities = []
-    for kernel, (label, color) in KERNELS.items():
-        rows = [r for r in kernels["results"] if r["kernel"] == kernel]
-        # FP16 weights are 2 bytes and take 2 operations per row.
-        x, y = [r["rows"] for r in rows], [r["gflops"] for r in rows]
-        intensities += x
+    for label, color, (x, y) in series:
         line(ax, x, y, color, label)
         ax.annotate(f"{y[-1]:,.0f}", (x[-1], y[-1]), xytext=(8, 0), textcoords="offset points", va="center")
-    top = max(r["gflops"] for r in kernels["results"])
-    ends = [min(intensities), min(max(intensities), 2 * top / limit)]
+    # FP16 weights are 2 bytes and take 2 operations per row, so the memory limit
+    # in GFLOP/s is simply the bandwidth times the number of rows.
+    top = max(max(y) for _, _, (_, y) in series)
+    ends = [1, 1.6 * top / limit]
     ax.plot(ends, [limit * e for e in ends], color=MUTED, linewidth=1.5, dashes=(4, 2.7), zorder=1)
-    middle = (ends[0] * ends[1]) ** 0.5
-    ax.annotate(f"memory limit, {limit:.0f} GB/s", (middle, limit * middle), xytext=(-8, 8), textcoords="offset points", ha="right", color=MUTED)
+    ax.annotate(f"memory limit, {limit:.0f} GB/s", (6, limit * 6), xytext=(-8, 8), textcoords="offset points", ha="right", color=MUTED)
     ax.set_xscale("log", base=2)
     ax.set_yscale("log", base=10)
-    ticks = sorted(set(intensities))
-    ax.set_xticks(ticks, [str(t) for t in ticks])
+    ticks = [n for n in series[2][2][0]]
+    ax.set_xticks(ticks, [str(n) for n in ticks])
     ax.minorticks_off()
     ax.margins(x=0.1)
     ax.yaxis.set_major_formatter(lambda v, _: f"{v:,.0f}")
-    ax.set_xlabel("Rows per step (operations per byte of weights)")
+    ax.set_xlabel("Rows multiplied at once")
     ax.set_ylabel("GFLOP/s")
-    ax.set_title(f"Matmul speed on {kernels['gpu']}, 8960x1536 weights", loc="left", fontweight="bold")
+    ax.set_title(f"FP16 matmul on {last['gpu']}, 8960x1536 weights", loc="left", fontweight="bold")
     ax.legend(frameon=False, loc="lower right")
     fig.tight_layout()
-    fig.savefig(out)
+    fig.savefig(out, dpi=170)
 
 
-{"throughput": throughput, "roofline": roofline}[sys.argv[1]](sys.argv[2], sys.argv[3:])
+{"throughput": throughput, "matmul": matmul}[sys.argv[1]](sys.argv[2], sys.argv[3:])

@@ -1,0 +1,48 @@
+{
+  "commit": "0a07b74fc9e69e3b5179b9523c80d781d146c968",
+  "started_utc": "2026-12-22T21:48:32Z",
+  "finished_utc": "2026-12-22T22:01:23Z",
+  "gpus": [
+    "Tesla T4"
+  ],
+  "driver": "580.82.07",
+  "all_passed": true,
+  "steps": [
+    {
+      "step": "check_gpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "0"
+    },
+    {
+      "step": "download",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "28"
+    },
+    {
+      "step": "build_llama",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "9"
+    },
+    {
+      "step": "download_gguf",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "55"
+    },
+    {
+      "step": "llama_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "374"
+    },
+    {
+      "step": "llama_q4_0",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "305"
+    }
+  ]
+}
