@@ -1,6 +1,6 @@
 # pagedllm: rules for Claude
 
-LLM inference engine in C++ and CUDA. Read `STATUS.md` first, then `docs/HANDOFF.md` (the full request).
+LLM inference engine in C++ and CUDA. Read `STATUS.md` first.
 
 ## Working with the owner
 - They use only a web browser: no terminal, Git, or CUDA knowledge. Do everything yourself except sign-ins and Kaggle clicks.
@@ -32,4 +32,5 @@ LLM inference engine in C++ and CUDA. Read `STATUS.md` first, then `docs/HANDOFF
 
 ## Git
 - Small, honest commits, pushed often. Work reaches `main` through a pull request that Claude opens and merges once CI is green.
-- Never open upstream pull requests (vLLM etc.) without the owner: see handoff section 9.
+- Never open upstream pull requests (vLLM, SGLang, FlashInfer) on your own. Find three candidate issues, check for duplicates, and teach the owner one well enough to explain it. They review every changed line, run the tests and submit it.
+- Before that, reread the project's current contribution rules. As of December 2026, vLLM bans pure agent pull requests, requires AI-generated code to be disclosed, and requires a `Signed-off-by` line.
