@@ -332,7 +332,10 @@ struct CudaModel::Impl {
         cuda::kv_store(k.get(), n, kv_heads * head_dim, slot, k_pool[i].get());
         cuda::kv_store(v.get(), n, kv_heads * head_dim, slot, v_pool[i].get());
       });
-      op("attention", [&] { cuda::attention(q.get(), n, heads, kv_heads, head_dim, kv, seq, pos, att.get()); });
+      op("attention", [&] {
+        const auto attend = opt.grouped_attention ? cuda::attention_grouped : cuda::attention;
+        attend(q.get(), n, heads, kv_heads, head_dim, kv, seq, pos, att.get());
+      });
       matmul("linear_attn", l.o, att.get(), n, nullptr, out.get());
       op("add", [&] { cuda::axpy(1.0f, out.get(), x.get(), size); });
 

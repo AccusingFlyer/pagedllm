@@ -101,6 +101,12 @@ int run(const char* path) {
                             sequence.get(), position.get(), y.get());
           }),
           double(n) * heads * length * head_dim * 4, kv_values * 2);
+      add("attention_grouped", shape, n,
+          measure([&] {
+            cuda::attention_grouped(x.get(), n, heads, kv_heads, head_dim, {k.get(), v.get(), table.get(), blocks, block_size},
+                                    sequence.get(), position.get(), y.get());
+          }),
+          double(n) * heads * length * head_dim * 4, kv_values * 2);
     }
   }
 

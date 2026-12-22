@@ -4,24 +4,61 @@
 
 An LLM inference engine in C++ and CUDA, written from scratch: hand-written kernels, a paged KV cache, continuous batching and INT4 weights. Target models are Qwen2.5-0.5B and 1.5B Instruct on a single Tesla T4.
 
-**In development.** The CPU reference engine runs Qwen2.5 and matches Hugging Face. The CUDA engine is next, so there are no speed results yet. See [STATUS.md](STATUS.md).
+**In development.** The CPU reference engine matches Hugging Face. The CUDA engine is complete and passes its tests in emulation, but has not been validated on a GPU yet, so there are no speed results here. See [STATUS.md](STATUS.md).
 
-## Build
+## What is inside
 
-CPU only (CMake 3.18+ and a C++17 compiler):
-
-```bash
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build --output-on-failure
+```mermaid
+flowchart LR
+  A[HTTP server] --> B[Tokenizer]
+  B --> C[Scheduler<br/>continuous batching]
+  C <--> D[Block manager<br/>paged KV cache]
+  C -->|rows to compute| E[CUDA model]
+  E --> F[Kernels<br/>matmul, attention, sampling]
+  E -->|next tokens| C
 ```
 
-With CUDA, add `-DPAGEDLLM_CUDA=ON`. GPU tests skip themselves when there is no GPU.
+- **CUDA kernels** for FP16 and INT4 matmul, tensor core matmul, paged grouped-query attention, rotary embeddings, RMSNorm, SwiGLU and sampling. Weights and cache are FP16 or INT4; arithmetic is FP32.
+- **Paged KV cache** in 16-token blocks with reference counting and prefix sharing.
+- **Continuous batching** with chunked prompts, a token budget per step, and preemption when blocks run out.
+- **INT4 weights**: 4.5 bits per weight, one scale per 32 weights, quantized at load time.
+- **OpenAI-style HTTP server** with streaming.
+- **No inference library.** The engine uses no PyTorch and no ggml. The tokenizer, safetensors and JSON readers are written here too. The server uses [cpp-httplib](https://github.com/yhirose/cpp-httplib).
+
+New to GPU programming? [docs/STUDY_GUIDE.md](docs/STUDY_GUIDE.md) explains the whole system from the start.
+
+## Build and test
+
+You need CMake 3.18+ and a C++17 compiler. Without a GPU, `PAGEDLLM_EMULATE` runs the real kernel source on the CPU:
+
+```bash
+cmake -S . -B build -DPAGEDLLM_EMULATE=ON && cmake --build build -j && ctest --test-dir build --output-on-failure
+```
+
+With an NVIDIA GPU and the CUDA toolkit:
+
+```bash
+cmake -S . -B build -DPAGEDLLM_CUDA=ON -DPAGEDLLM_SERVER=ON && cmake --build build -j && ctest --test-dir build --output-on-failure
+```
 
 ## Run a model
 
-Download `config.json` and `model.safetensors` for [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) into a folder. There is no tokenizer yet, so prompts and output are token IDs:
+Download `config.json`, `tokenizer.json` and `model.safetensors` for [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) into a folder. On the CPU:
 
 ```bash
-./build/pagedllm path/to/Qwen2.5-0.5B-Instruct 785,6722,315,9625,374 32
+./build/pagedllm path/to/Qwen2.5-0.5B-Instruct "What is the capital of France?"
+```
+
+On a GPU, start the server:
+
+```bash
+./build/pagedllm_server --model path/to/Qwen2.5-0.5B-Instruct --precision int4
+```
+
+Then send it a request:
+
+```bash
+curl http://127.0.0.1:8000/v1/chat/completions -d '{"messages": [{"role": "user", "content": "Hello!"}], "stream": true}'
 ```
 
 ## Check against Hugging Face
@@ -29,14 +66,20 @@ Download `config.json` and `model.safetensors` for [Qwen2.5-0.5B-Instruct](https
 ```bash
 pip install torch transformers safetensors
 python tools/make_reference.py path/to/Qwen2.5-0.5B-Instruct ref.safetensors
-./build/test_reference path/to/Qwen2.5-0.5B-Instruct ref.safetensors 1e-3
+./build/test_reference cpu path/to/Qwen2.5-0.5B-Instruct ref.safetensors 1e-3
 ```
 
 This compares every logit at every position for 8 fixed prompts plus their greedy continuations, both in one pass and through the KV cache. The tolerance is an absolute logit error of 0.001, with both sides in FP32. CI runs the same test on tiny random models. Results are in [`results/2026-12-21-cpu-reference`](results/2026-12-21-cpu-reference).
 
 ## GPU runs
 
-GPU tests and benchmarks run on Kaggle's free T4 through [`kaggle/run.ipynb`](kaggle/run.ipynb), which runs [`kaggle/entry.sh`](kaggle/entry.sh) from `main` and saves logs, results, commit and hardware details to `results.zip`. CI has no GPU, so it only checks that the CUDA code compiles.
+GPU tests and benchmarks run on a free Tesla T4, through [`kaggle/run.ipynb`](kaggle/run.ipynb) on Kaggle or [`kaggle/colab.ipynb`](kaggle/colab.ipynb) on Colab. Both run [`kaggle/entry.sh`](kaggle/entry.sh) from `main` and save logs, results, commit and hardware details to `results.zip`. CI has no GPU: it compiles the CUDA code and runs it in emulation, which checks logic but not speed.
+
+## Limitations
+
+- One GPU, and only the Qwen2 architecture.
+- Sampling supports temperature and seed. There is no top-p, top-k or stop strings; the server rejects them.
+- The tokenizer assumes text is already in Unicode NFC form.
 
 ## License
 

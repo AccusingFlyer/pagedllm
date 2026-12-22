@@ -69,6 +69,9 @@ struct PagedKv {
 };
 void attention(const float* q, int n, int heads, int kv_heads, int head_dim, const PagedKv& kv,
                const int* sequence, const int* position, float* out);
+// Same result, computing all query heads that share a key/value head together.
+void attention_grouped(const float* q, int n, int heads, int kv_heads, int head_dim, const PagedKv& kv,
+                       const int* sequence, const int* position, float* out);
 
 // Picks a token for each row of logits[n, vocab]. Temperature 0 takes the
 // largest logit (lowest index on ties). Otherwise it samples from

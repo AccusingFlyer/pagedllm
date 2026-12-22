@@ -274,6 +274,10 @@ static void test_attention(int heads, int kv_heads, int head_dim, int block_size
   char name[64];
   std::snprintf(name, sizeof name, "attention %d/%d heads, dim %d, bs %d", heads, kv_heads, head_dim, block_size);
   near(name, to_cpu(out), want, 5e-6f * std::max(1.0f, score_scale));
+  DeviceBuffer<float> grouped(q.size());
+  cuda::attention_grouped(dq.get(), int(row_seq.size()), heads, kv_heads, head_dim,
+                          {k_pool.get(), v_pool.get(), dt.get(), max_blocks, block_size}, dseq.get(), dpos.get(), grouped.get());
+  near("  grouped", to_cpu(grouped), want, 5e-6f * std::max(1.0f, score_scale));
 }
 
 static void test_sample() {
@@ -310,6 +314,7 @@ int main() {
     test_attention(14, 2, 64, 16, 1);
     test_attention(12, 2, 128, 16, 1);
     test_attention(6, 2, 8, 5, 1);
+    test_attention(8, 2, 8, 3, 1);
     test_attention(4, 4, 64, 32, 30);  // scores in the hundreds: a naive exp() overflows
     test_sample();
   } catch (const std::exception& e) {
