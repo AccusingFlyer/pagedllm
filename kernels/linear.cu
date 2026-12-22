@@ -37,7 +37,7 @@ __global__ void linear_kernel(const float* __restrict__ x, int n, int in, const 
       for (int t = 0; t < kTile; ++t) {
         if (t < rows) {
           const float4 b = *reinterpret_cast<const float4*>(x_tile + static_cast<std::size_t>(t) * in + i);
-          acc[t] += a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+          acc[t] = add_dot(acc[t], a, b);
         }
       }
     }
