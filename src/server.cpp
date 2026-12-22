@@ -1,5 +1,5 @@
 // pagedllm_server --model DIR [--host 127.0.0.1] [--port 8000] [--precision fp16]
-//   [--tensor-core-rows N] [--max-sequences 32] [--max-rows 128] [--max-length 4096] [--num-blocks N]
+//   [--tensor-core-rows N] [--max-sequences 32] [--max-rows N] [--max-length 4096] [--num-blocks N]
 //
 // OpenAI-style HTTP API:
 //   POST /v1/completions        prompt is text or an array of token IDs
@@ -25,7 +25,7 @@ namespace {
 
 struct Options {
   std::string model, host = "127.0.0.1", precision = "fp16";
-  int port = 8000, tensor_core_rows = 0;
+  int port = 8000, tensor_core_rows = -1;  // -1: fastest kernels, measured at startup
   SchedulerOptions scheduler;
 };
 
@@ -33,6 +33,7 @@ Options parse(int argc, char** argv) {
   Options o;
   o.scheduler.max_sequences = 32;
   o.scheduler.num_blocks = 0;
+  o.scheduler.max_rows = 0;
   for (int i = 1; i < argc; i += 2) {
     const std::string k = argv[i];
     if (i + 1 >= argc) throw std::invalid_argument("missing value for " + k);
@@ -50,7 +51,9 @@ Options parse(int argc, char** argv) {
   }
   if (o.model.empty()) throw std::invalid_argument("--model is required");
   SchedulerOptions& s = o.scheduler;
-  s.max_rows = std::max(s.max_rows, s.max_sequences);
+  // By default a step has room for one token per running request plus 128 prompt
+  // tokens. More would be faster overall but pause running requests longer.
+  if (s.max_rows == 0) s.max_rows = s.max_sequences + 128;
   // Room for a quarter of the worst case by default: few requests use max_length.
   if (s.num_blocks == 0) s.num_blocks = (s.max_length / s.block_size + 1) * std::max(1, s.max_sequences / 4);
   return o;
@@ -236,6 +239,7 @@ int main(int argc, char** argv) {
     if (cuda_device_count() == 0) throw std::runtime_error("no CUDA GPU found");
     const Tokenizer tokenizer(o.model + "/tokenizer.json");
     Engine engine(o.model, o.scheduler, parse_precision(o.precision), o.tensor_core_rows);
+    std::printf("kernels by row count: %s\n", engine.model().tuning().c_str());
     Service service(engine);
     Api api(o, service, tokenizer);
 

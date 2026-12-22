@@ -7,11 +7,11 @@
 | 2 | CUDA FP16 engine | Done. Kernels match the CPU; real 0.5B weights match Hugging Face on 8 of 8 prompts, logits within 0.18 |
 | 3 | Paged KV cache, continuous batching | Done. Batched output identical to single requests on the T4, no leaked blocks |
 | 4 | INT4 kernels | Done. Memory, speed and perplexity measured |
-| 5 | Profile and optimize | **In progress.** FP16 at 32 users: 125 (regular cores), 533 (tensor cores), 625 tok/s (weights staged in shared memory). p99 latency 266 to 81 ms with 128-row steps. INT4 regressed to 523 from 686; a fix is written and needs a GPU run |
-| 6 | Comparison with vLLM and llama.cpp | Scripts written. First rehearsal failed on two problems, both fixed: invalid UTF-8 from our server, and no `ensurepip` on Colab for installing vLLM |
+| 5 | Profile and optimize | Three measured rounds, see section 5 of the study guide. FP16 at 32 users: 125, 533, 625, then 477 after a change that has been reverted. The engine now picks its own kernels at startup; that needs a GPU run |
+| 6 | Comparison with vLLM and llama.cpp | Our server ran end to end. vLLM installs but did not start, because our calibration file looked like model weights. Fixed. **The next run is the full comparison** |
 | 7 | README, study guide, resume bullets | Drafted. Final numbers wait for milestone 6 |
 
-Results are in `results/2026-12-22-t4-first-engine-run/` and `results/2026-12-22-t4-staged-weights/`. Perplexity on WikiText-2 (65,472 tokens): 1.5B FP16 10.84, INT4 calibrated 11.24, INT4-all calibrated 11.35. Weights: 3.09, 1.29 and 0.97 GB.
+Results are in `results/2026-12-22-t4-first-engine-run/`, `results/2026-12-22-t4-staged-weights/` and `results/2026-12-22-t4-third-engine-run/`. Perplexity on WikiText-2 (65,472 tokens): 1.5B FP16 10.84, INT4 calibrated 11.24, INT4-all calibrated 11.35. Weights: 3.09, 1.29 and 0.97 GB.
 
 `tests/emu` runs the real kernel source on the CPU. It checks logic and memory access, not speed. So far everything that passed there also passed on the T4.
 
@@ -25,12 +25,12 @@ Results are in `results/2026-12-22-t4-first-engine-run/` and `results/2026-12-22
 - Measured T4 read bandwidth: 269.4 GB/s median. This is the ceiling for decode speed.
 
 ## Next
-1. Read `results.zip` from the next run. `kernels.json` times every tensor core shape and `int4_factored`: set the shape choice in `multiply()` (`kernels/tensor_core.cu`), decide on the factored one-row INT4 kernel, and set `TUNED` in `kaggle/steps_common.sh`.
-2. Compare `engine_1.5b_fp16` and `engine_1.5b_int4all` with the earlier runs, and finish section 5 of the study guide.
-3. Check that the vLLM rehearsal worked, then point `kaggle/steps.sh` at `steps_compare.sh` for one run of up to three hours.
+1. Read `results.zip` (tests, engine, pagedllm and vLLM over HTTP) and `results_llama.zip` from the next run.
+2. If all three servers have results: draw the charts with `tools/plot_results.py`, fill in the README and resume bullets, finish section 5 of the study guide.
+3. If vLLM fails again, its log is in `logs/server_vllm_fp16.log`.
 
 ## Waiting on the owner
-- One Colab run (same link, **Runtime > Run all**), then `results.zip`. About an hour.
+- One Colab run of about two hours (same link, **Runtime > Run all**), then both zip files.
 
 ## Known problems
 - Kaggle refuses to run notebooks for the owner's new account ("Your account is too new"). Colab is the fallback. Retry Kaggle before the long benchmarks.

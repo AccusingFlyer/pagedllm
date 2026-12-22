@@ -1,7 +1,7 @@
 // pagedllm_calibrate MODEL_DIR TOKENS.safetensors [WINDOWS]
 //
 // Runs sample text through the FP16 model and writes how large each matrix
-// input typically is to MODEL_DIR/importance.safetensors. INT4 quantization then
+// input typically is to MODEL_DIR/pagedllm-importance.dat. INT4 quantization then
 // spends its precision where it matters. TOKENS comes from tools/make_tokens.py;
 // use training text, not the text you will measure perplexity on.
 #include <algorithm>

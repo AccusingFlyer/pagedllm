@@ -161,15 +161,12 @@ static void test_linear_int4() {
     DeviceBuffer<half2> params(m.params.size() / 2);
     params.upload(reinterpret_cast<const half2*>(m.params.data()));
     DeviceBuffer<float> y(std::size_t(c.n) * c.out);
-    DeviceBuffer<float> factored(y.size());
     cuda::linear_int4(dx.get(), c.n, c.in, codes.get(), params.get(), c.bias ? db.get() : nullptr, c.out, y.get());
-    cuda::linear_int4(dx.get(), c.n, c.in, codes.get(), params.get(), c.bias ? db.get() : nullptr, c.out, factored.get(), true);
     Vec want(y.size());
     cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.params.data(), c.bias ? bias.data() : nullptr, c.out, want.data());
     char name[64];
     std::snprintf(name, sizeof name, "linear_int4 n=%d %dx%d", c.n, c.out, c.in);
     near(name, to_cpu(y), want, 2e-6f);
-    near("  factored", to_cpu(factored), want, 4e-6f);
 
     const std::vector<int> pick{c.out - 1, 0, 2};
     const auto dp = to_gpu(pick);
@@ -206,7 +203,7 @@ static void test_tensor_core() {
     Vec want4(y.size());
     cpu::linear(x.data(), c.n, c.in, w.data(), b, c.out, want.data());
     cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.params.data(), b, c.out, want4.data());
-    for (int shape = 0; shape < 6; ++shape) {
+    for (int shape = 0; shape < cuda::kTensorCoreShapes; ++shape) {
       cuda::linear_tensor_core(dx.get(), c.n, c.in, dw.get(), gb, c.out, {sx.get(), peak.get()}, y.get(), shape);
       std::snprintf(name, sizeof name, "tensor core %d n=%d %dx%d", shape, c.n, c.out, c.in);
       near(name, to_cpu(y), want, 5e-4f);

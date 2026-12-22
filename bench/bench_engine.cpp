@@ -117,6 +117,8 @@ static int benchmark(const Args& a) {
   std::printf("%s %s: weights %.3f GB, KV pool %.3f GB, loaded in %.1f s\n", a.model_name.c_str(), a.precision.c_str(),
               weight_gb, double(model.kv_bytes()) / 1e9, load_s);
 
+  if (!model.tuning().empty()) std::printf("kernels by row count: %s\n", model.tuning().c_str());
+
   std::mt19937 rng(0);
   std::string rows;
   bool plausible = true;
@@ -172,11 +174,11 @@ static int benchmark(const Args& a) {
     std::FILE* f = bench::open_output(a.out);
     std::fprintf(f,
                  "{\n  \"benchmark\": \"engine\",\n  \"commit\": \"%s\",\n  \"gpu\": \"%s\",\n  \"driver\": \"%s\",\n"
-                 "  \"model\": \"%s\",\n  \"precision\": \"%s\",\n  \"calibrated\": %s,\n  \"tensor_core_rows\": %d,\n  \"prompt_tokens\": %d,\n"
+                 "  \"model\": \"%s\",\n  \"precision\": \"%s\",\n  \"calibrated\": %s,\n  \"tensor_core_rows\": %d,\n  \"tuning\": \"%s\",\n  \"prompt_tokens\": %d,\n"
                  "  \"output_tokens\": %d,\n  \"max_rows_per_step\": %d,\n  \"runs\": %d,\n  \"weight_gb\": %.4f,\n"
                  "  \"kv_pool_gb\": %.4f,\n  \"gpu_memory_gb\": %.4f,\n  \"bandwidth_gb_per_s\": %.3f,\n  \"results\": [\n%s\n  ]\n}\n",
                  bench::env("PAGEDLLM_COMMIT").c_str(), model.device_name().c_str(), bench::env("PAGEDLLM_DRIVER").c_str(),
-                 a.model_name.c_str(), a.precision.c_str(), model.calibrated() ? "true" : "false", a.tensor_core_rows, a.prompt, a.output, o.max_rows, a.runs, weight_gb,
+                 a.model_name.c_str(), a.precision.c_str(), model.calibrated() ? "true" : "false", a.tensor_core_rows, model.tuning().c_str(), a.prompt, a.output, o.max_rows, a.runs, weight_gb,
                  double(model.kv_bytes()) / 1e9, peak_gb, a.bandwidth, rows.c_str());
     std::fclose(f);
   }

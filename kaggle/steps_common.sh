@@ -39,7 +39,7 @@ export -f check_gpu ensure_tools build download
 export REPO RES BUILD MODELS SMALL LARGE
 
 # pagedllm options chosen from measurements, used in final benchmarks.
-TUNED=(--tensor-core-rows 4)
+TUNED=(--tensor-core-rows -1)
 
 # Runs the checks and the build. Succeeds if GPU steps can follow.
 ready_to_run() {

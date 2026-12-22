@@ -26,16 +26,15 @@ void gather_rows(const float* x, const int* index, int n, int d, float* y);
 // in must be a multiple of 4.
 void linear(const float* x, int n, int in, const half* w, const float* bias, int out, float* y);
 
-// The same with INT4 weights in the format of quantize.h. in must be a multiple
-// of 32. factored selects a one-row kernel with less arithmetic, which rounds
-// differently from the many-row kernel.
+// The same with INT4 weights in the format of quantize.h. in must be a multiple of 32.
 void linear_int4(const float* x, int n, int in, const std::uint32_t* w, const half2* params,
-                 const float* bias, int out, float* y, bool factored = false);
+                 const float* bias, int out, float* y);
 void embed_int4(const int* tokens, int n, const std::uint32_t* w, const half2* params, int d, float* y);
 
 // The same two products on tensor cores, meant for many rows at once. The
 // result is slightly less accurate because x is rounded to FP16. shape picks how
-// work is divided (0 to 5, see tensor_core.cu); -1 chooses by row count.
+// work is divided (see multiply() in tensor_core.cu); -1 chooses by row count.
+constexpr int kTensorCoreShapes = 10;
 struct TensorCoreScratch {
   half* x;      // [n rounded up to a multiple of 64, in]
   float* peak;  // [n]

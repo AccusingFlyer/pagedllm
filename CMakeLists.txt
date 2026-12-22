@@ -135,6 +135,10 @@ if(TARGET pagedllm_cuda)
              COMMAND test_reference cuda-tensor-core ${dir} ${dir}/reference.safetensors 2e-2)
     list(APPEND cuda_tests cuda_reference_${kind} cuda_tensor_core_reference_${kind})
   endforeach()
+  set(dir ${CMAKE_SOURCE_DIR}/tests/data/tiny_qwen2/tied)
+  add_test(NAME cuda_tuned_reference
+           COMMAND test_reference cuda-tuned ${dir} ${dir}/reference.safetensors 2e-2)
+  list(APPEND cuda_tests cuda_tuned_reference)
   # Exit code 77 = no GPU here. Set PAGEDLLM_REQUIRE_GPU=1 to make that a failure.
   set_tests_properties(${cuda_tests} PROPERTIES LABELS gpu SKIP_RETURN_CODE 77)
 endif()
