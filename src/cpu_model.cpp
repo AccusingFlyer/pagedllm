@@ -100,18 +100,4 @@ std::vector<float> CpuModel::forward(const std::vector<std::int64_t>& tokens, Cp
   return logits;
 }
 
-std::vector<std::int64_t> CpuModel::generate(const std::vector<std::int64_t>& prompt,
-                                             std::size_t max_new, std::int64_t eos) const {
-  CpuKvCache cache;
-  std::vector<std::int64_t> out, next = prompt;
-  while (out.size() < max_new) {
-    const std::vector<float> logits = forward(next, cache, true);
-    const auto token = static_cast<std::int64_t>(cpu::argmax(logits.data(), logits.size()));
-    out.push_back(token);
-    if (token == eos) break;
-    next = {token};
-  }
-  return out;
-}
-
 }  // namespace pagedllm

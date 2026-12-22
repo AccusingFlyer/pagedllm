@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DPAGEDLLM_EMULATE=ON -DPAGEDLLM_ASAN=ON
+      - run: cmake -S . -B build -DPAGEDLLM_EMULATE=ON -DPAGEDLLM_ASAN=ON -DPAGEDLLM_SERVER=ON
       - run: cmake --build build -j
       - run: ctest --test-dir build --output-on-failure --no-tests=error
   # GitHub's free runners have no GPU: this only proves the CUDA code compiles.

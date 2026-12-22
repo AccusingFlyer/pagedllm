@@ -25,11 +25,6 @@ class CpuModel {
   std::vector<float> forward(const std::vector<std::int64_t>& tokens, CpuKvCache& cache,
                              bool last_only) const;
 
-  // Greedy decoding. Stops after max_new tokens or after producing eos
-  // (negative = never stop early).
-  std::vector<std::int64_t> generate(const std::vector<std::int64_t>& prompt, std::size_t max_new,
-                                     std::int64_t eos) const;
-
   const ModelConfig& config() const { return config_; }
 
  private:

@@ -31,5 +31,5 @@
   "transformers_version": "5.27.1",
   "use_cache": true,
   "use_sliding_window": false,
-  "vocab_size": 96
+  "vocab_size": 128
 }

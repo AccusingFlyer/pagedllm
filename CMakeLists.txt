@@ -3,6 +3,7 @@ project(pagedllm LANGUAGES CXX)
 
 option(PAGEDLLM_CUDA "Build the CUDA backend" OFF)
 option(PAGEDLLM_EMULATE "Run the CUDA kernels on the CPU through tests/emu, for testing without a GPU" OFF)
+option(PAGEDLLM_SERVER "Build the HTTP server (downloads cpp-httplib)" OFF)
 option(PAGEDLLM_ASAN "Build with AddressSanitizer" OFF)
 if(PAGEDLLM_CUDA AND PAGEDLLM_EMULATE)
   message(FATAL_ERROR "Choose one of PAGEDLLM_CUDA and PAGEDLLM_EMULATE")
@@ -23,7 +24,8 @@ endif()
 
 # CPU reference backend. Every CUDA kernel is tested against it.
 add_library(pagedllm_cpu src/block_manager.cpp src/config.cpp src/cpu_model.cpp src/cpu_ops.cpp
-                         src/json.cpp src/quantize.cpp src/safetensors.cpp src/scheduler.cpp)
+                         src/json.cpp src/quantize.cpp src/safetensors.cpp src/scheduler.cpp
+                         src/tokenizer.cpp)
 target_include_directories(pagedllm_cpu PUBLIC include)
 # No code here reads floating point exception flags; saying so lets GCC use SIMD for clamps.
 target_compile_options(pagedllm_cpu PRIVATE -Wall -Wextra -fno-trapping-math)
@@ -35,7 +37,7 @@ endif()
 add_executable(pagedllm src/main.cpp)
 target_link_libraries(pagedllm PRIVATE pagedllm_cpu)
 
-foreach(name cpu_ops loader reference scheduler)
+foreach(name cpu_ops loader reference scheduler tokenizer)
   add_executable(test_${name} tests/test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE pagedllm_cpu)
   target_compile_options(test_${name} PRIVATE -Wall -Wextra)
@@ -43,12 +45,14 @@ endforeach()
 add_test(NAME cpu_ops COMMAND test_cpu_ops)
 add_test(NAME loader COMMAND test_loader)
 add_test(NAME scheduler COMMAND test_scheduler)
+add_test(NAME tokenizer
+         COMMAND test_tokenizer ${CMAKE_SOURCE_DIR}/tests/data/tiny_qwen2/tied/tokenizer.json)
 # Tiny random models checked against Hugging Face output (tools/make_reference.py).
 foreach(kind tied untied)
   set(dir ${CMAKE_SOURCE_DIR}/tests/data/tiny_qwen2/${kind})
   add_test(NAME reference_${kind} COMMAND test_reference cpu ${dir} ${dir}/reference.safetensors 5e-5)
 endforeach()
-set_tests_properties(cpu_ops loader scheduler reference_tied reference_untied PROPERTIES LABELS cpu)
+set_tests_properties(cpu_ops loader scheduler tokenizer reference_tied reference_untied PROPERTIES LABELS cpu)
 
 set(CUDA_SOURCES kernels/attention.cu kernels/elementwise.cu kernels/linear.cu
                  kernels/linear_int4.cu kernels/sample.cu kernels/tensor_core.cu
@@ -88,12 +92,29 @@ if(TARGET pagedllm_cuda)
     target_link_libraries(${name} PRIVATE pagedllm_cuda)
   endforeach()
 
+  if(PAGEDLLM_SERVER)
+    # cpp-httplib: one MIT-licensed header, used only by the server.
+    set(httplib_dir ${CMAKE_BINARY_DIR}/third_party/httplib)
+    file(DOWNLOAD https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.20.0/httplib.h
+         ${httplib_dir}/httplib.h EXPECTED_HASH SHA256=2831f48258d8e20ea88ea82c63f15014ced0a584cbdb1cd3bea1a60b6fb971e5)
+    find_package(Threads REQUIRED)
+    add_executable(pagedllm_server src/server.cpp src/service.cpp)
+    target_include_directories(pagedllm_server SYSTEM PRIVATE ${httplib_dir})
+    target_link_libraries(pagedllm_server PRIVATE pagedllm_cuda Threads::Threads)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+      add_test(NAME server COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_server.py
+               $<TARGET_FILE:pagedllm_server> ${CMAKE_SOURCE_DIR}/tests/data/tiny_qwen2/tied)
+      set(server_test server)
+    endif()
+  endif()
+
   add_executable(test_cuda_ops tests/test_cuda_ops.cu)
   target_link_libraries(test_cuda_ops PRIVATE pagedllm_cuda)
   add_test(NAME cuda_ops COMMAND test_cuda_ops)
   add_executable(test_engine tests/test_engine.cpp)
   target_link_libraries(test_engine PRIVATE pagedllm_cuda)
-  set(cuda_tests cuda_ops)
+  set(cuda_tests cuda_ops ${server_test})
   foreach(precision fp16 int4-all)
     add_test(NAME engine_${precision}
              COMMAND test_engine ${CMAKE_SOURCE_DIR}/tests/data/tiny_qwen2/tied ${precision})
