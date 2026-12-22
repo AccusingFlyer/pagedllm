@@ -1,0 +1,87 @@
+{
+  "benchmark": "http",
+  "server": "pagedllm_fp16",
+  "server_version": "0993ed1a73d2f1c0af8802796cefcbf0f8c5f3b8",
+  "precision": "fp16",
+  "commit": "0993ed1a73d2f1c0af8802796cefcbf0f8c5f3b8",
+  "driver": "580.82.07",
+  "model": "Qwen2.5-1.5B-Instruct",
+  "prompt_tokens": 128,
+  "output_tokens": 128,
+  "runs": 5,
+  "gpu_memory_mib": 3915,
+  "results": [
+    {
+      "concurrency": 1,
+      "requests_per_run": 4,
+      "output_tokens_per_s": {
+        "median": 67.92647851774129,
+        "min": 67.57975052635938,
+        "max": 68.38616089665554
+      },
+      "ttft_ms": {
+        "p50": 80.33958249984607,
+        "p99": 82.28093443005946
+      },
+      "itl_ms": {
+        "p50": 14.192166499924497,
+        "p99": 16.07056300011209
+      },
+      "pieces_per_token": 1.0
+    },
+    {
+      "concurrency": 8,
+      "requests_per_run": 16,
+      "output_tokens_per_s": {
+        "median": 235.61328868192595,
+        "min": 225.1079840828788,
+        "max": 238.314251291497
+      },
+      "ttft_ms": {
+        "p50": 235.87174950012013,
+        "p99": 682.8708024400702
+      },
+      "itl_ms": {
+        "p50": 29.2867609998666,
+        "p99": 79.43026481008928
+      },
+      "pieces_per_token": 1.0
+    },
+    {
+      "concurrency": 32,
+      "requests_per_run": 64,
+      "output_tokens_per_s": {
+        "median": 461.20658168924035,
+        "min": 460.82836773314995,
+        "max": 462.84787816942014
+      },
+      "ttft_ms": {
+        "p50": 579.5695959998284,
+        "p99": 2949.517830960094
+      },
+      "itl_ms": {
+        "p50": 54.34519699997509,
+        "p99": 85.25481594026132
+      },
+      "pieces_per_token": 1.0
+    },
+    {
+      "concurrency": 64,
+      "requests_per_run": 128,
+      "output_tokens_per_s": {
+        "median": 648.5836149172477,
+        "min": 646.5093919602546,
+        "max": 650.0058989661901
+      },
+      "ttft_ms": {
+        "p50": 1934.311314000297,
+        "p99": 7095.030691909969
+      },
+      "itl_ms": {
+        "p50": 82.31539000007615,
+        "p99": 88.51600814992707
+      },
+      "pieces_per_token": 1.0
+    }
+  ]
+}

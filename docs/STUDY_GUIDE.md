@@ -333,9 +333,19 @@ The same change took INT4 from 686 to 523 tokens per second at 32 users. The ker
 
 **The likely cause: bank conflicts.** Shared memory is divided into 32 banks, and each bank serves one 4-byte access at a time. If the 32 lanes of a warp use 32 different banks, they are all served together. If they crowd onto a few banks, they queue. The unpacking code wrote one 2-byte weight at a time, and in the new layout the lanes were 32 bytes apart. So at each write, 32 lanes shared just 4 banks.
 
-**The next fix.** Each thread now unpacks its 16 weights in registers and writes them as two 16-byte stores. It also unpacks two weights at once with FP16 arithmetic, which removes a slow FP32 to FP16 conversion per weight. *Pending: the numbers after this change.*
+**The fix.** Each thread now unpacks its 16 weights in registers and writes them as two 16-byte stores. It also unpacks two weights at once with FP16 arithmetic, which removes a slow FP32 to FP16 conversion per weight. For one way of dividing the work that changed in no other respect, 64 rows went from 479 to 392 µs (`results/2026-12-22-t4-third-engine-run`).
 
 The lesson is worth telling in an interview: a change that is right for one data format can be wrong for another, and only measuring both showed it.
+
+### An idea that did not work
+
+With few rows, all four warps of a block read the same rows of `x`. Copying those rows to shared memory too should have helped, for the same reason it helped the weights. It did the opposite: at 32 users FP16 fell from 625 to 477 tokens per second.
+
+**The likely cause: too few blocks at once.** Each SM has 64 KB of shared memory for all the blocks running on it. The copy took a block for 32 rows from 12 to 32 KB, so far fewer could run side by side, and there was less other work to do while waiting for memory. The change was removed. The kernel now goes the other way: results are written over the patch of weights once it is no longer needed, which saves a fifth to a half of the shared memory, depending on the shape.
+
+### Letting the engine choose
+
+After three rounds of picking settings by hand, the pattern was clear: the fastest kernel depends on the matrix size, the number of rows and the weight format, and guesses are often wrong. So at startup the engine now times all its kernels on each kind of matrix for 1, 2, 4, 8, ... rows, and remembers the winner. The price is that rounding can differ with the number of users, because different kernels add in a different order. Setting `--tensor-core-rows 0` turns this off and makes batched output identical again. *Pending: the numbers after this change.*
 
 ### The pause caused by other people's prompts
 

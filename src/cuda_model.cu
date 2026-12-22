@@ -1,10 +1,12 @@
 #include "pagedllm/cuda_model.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <functional>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include "pagedllm/cuda_ops.h"
@@ -69,6 +71,10 @@ class StagedArray {
   DeviceBuffer<T> device_;
 };
 
+// Matmul kernel choices besides a tensor core shape number.
+constexpr int kDefaultShape = -1;
+constexpr int kRegularCores = -2;
+
 // A weight matrix [out, in] in either format. Unused buffers are empty.
 struct Matrix {
   std::string name;
@@ -93,12 +99,13 @@ struct Matrix {
   }
   std::size_t bytes() const { return fp16.size() * 2 + codes.size() * 4 + params.size() * 4; }
 
-  void multiply(const float* x, int n, const float* bias, float* y, const cuda::TensorCoreScratch* scratch) const {
-    if (scratch && cuda::tensor_core_shape_ok(in, out)) {
+  void multiply(const float* x, int n, const float* bias, float* y, const cuda::TensorCoreScratch& scratch,
+                int kernel) const {
+    if (kernel != kRegularCores && cuda::tensor_core_shape_ok(in, out)) {
       if (codes.size()) {
-        cuda::linear_int4_tensor_core(x, n, in, codes.get(), params.get(), bias, out, *scratch, y);
+        cuda::linear_int4_tensor_core(x, n, in, codes.get(), params.get(), bias, out, scratch, y, kernel);
       } else {
-        cuda::linear_tensor_core(x, n, in, fp16.get(), bias, out, *scratch, y);
+        cuda::linear_tensor_core(x, n, in, fp16.get(), bias, out, scratch, y, kernel);
       }
     } else if (codes.size()) {
       cuda::linear_int4(x, n, in, codes.get(), params.get(), bias, out, y);
@@ -114,6 +121,9 @@ struct Matrix {
     }
   }
 };
+
+using MatrixKind = std::tuple<int, int, bool>;  // out, in, INT4
+MatrixKind kind(const Matrix& m) { return {m.out, m.in, m.codes.size() > 0}; }
 
 struct Layer {
   DeviceBuffer<float> input_norm, post_norm, q_bias, k_bias, v_bias;
@@ -163,6 +173,7 @@ struct CudaModel::Impl {
   StagedArray<float> temperature;
   StagedArray<std::uint64_t> seed;
 
+  std::map<MatrixKind, std::map<int, int>> tuned;  // fastest kernel by row count
   bool calibrated = false;
   bool calibrating = false;
   bool profiling = false;
@@ -183,7 +194,7 @@ struct CudaModel::Impl {
         x(rows() * d), h(rows() * d), q(rows() * d),
         k(rows() * kv_heads * head_dim), v(rows() * kv_heads * head_dim),
         att(rows() * d), out(rows() * d), gate(rows() * ff), up(rows() * ff),
-        scaled(opt.tensor_core_rows > 0 ? (rows() + 63) / 64 * 64 * std::max(d, ff) : 0), peak(rows()),
+        scaled(opt.tensor_core_rows != 0 ? (rows() + 63) / 64 * 64 * std::max(d, ff) : 0), peak(rows()),
         logits(static_cast<std::size_t>(opt.max_sequences) * vocab),
         sampled(opt.max_sequences),
         tokens(rows()), sequence(rows()), position(rows()), kv_slot(rows()),
@@ -197,6 +208,7 @@ struct CudaModel::Impl {
       k_pool.emplace_back(pool);
       v_pool.emplace_back(pool);
     }
+    if (opt.tensor_core_rows < 0) tune();
   }
   ~Impl() { drop_timers(); }
 
@@ -294,8 +306,52 @@ struct CudaModel::Impl {
   void matmul(const char* name, const Matrix& m, const float* in, int n, const float* bias, float* y) {
     if (calibrating) cuda::add_squares(in, n, m.in, m.squares.get());
     const cuda::TensorCoreScratch scratch{scaled.get(), peak.get()};
-    const bool tensor_cores = opt.tensor_core_rows > 0 && n >= opt.tensor_core_rows;
-    op(name, [&] { m.multiply(in, n, bias, y, tensor_cores ? &scratch : nullptr); });
+    op(name, [&] { m.multiply(in, n, bias, y, scratch, kernel_for(m, n)); });
+  }
+
+  int kernel_for(const Matrix& m, int n) const {
+    if (opt.tensor_core_rows == 0) return kRegularCores;
+    if (opt.tensor_core_rows > 0) return n >= opt.tensor_core_rows ? kDefaultShape : kRegularCores;
+    const auto choices = tuned.find(kind(m));
+    if (choices == tuned.end()) return kRegularCores;
+    const auto c = choices->second.lower_bound(n);  // tuned at powers of two; round n up
+    return c == choices->second.end() ? kDefaultShape : c->second;
+  }
+
+  // Times every kernel on each kind of matrix. What is fastest depends on the
+  // matrix size, the row count and the GPU in ways that are hard to predict.
+  // Speed does not depend on the values, so scratch memory serves as input.
+  void tune() {
+    const cuda::TensorCoreScratch scratch{scaled.get(), peak.get()};
+    const auto time_ms = [&](const Matrix& m, int n, float* y, int kernel, int calls) {
+      CUDA_CHECK(cudaDeviceSynchronize());
+      const auto start = std::chrono::steady_clock::now();
+      for (int i = 0; i < calls; ++i) m.multiply(gate.get(), n, nullptr, y, scratch, kernel);
+      CUDA_CHECK(cudaDeviceSynchronize());
+      return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / calls;
+    };
+    each_matrix([&](Matrix& m) {
+      if (tuned.count(kind(m)) || !cuda::tensor_core_shape_ok(m.in, m.out)) return;
+      const bool output_layer = m.out == vocab;
+      float* y = output_layer ? logits.get() : up.get();
+      const std::size_t y_size = output_layer ? logits.size() : up.size();
+      for (int n = 1;; n *= 2) {
+        const int rows_now = static_cast<int>(std::min({static_cast<std::size_t>(n), rows(), y_size / m.out, gate.size() / m.in}));
+        double best = 0;
+        for (int kernel = kRegularCores; kernel < cuda::kTensorCoreShapes; ++kernel) {
+          if (kernel == kDefaultShape) continue;
+          double ms = time_ms(m, rows_now, y, kernel, 1);  // also warms up
+          if (best > 0 && ms > 3 * best) continue;
+          ms = INFINITY;
+          for (int trial = 0; trial < 3; ++trial) ms = std::min(ms, time_ms(m, rows_now, y, kernel, 2));
+          if (best == 0 || ms < best) {
+            best = ms;
+            tuned[kind(m)][n] = kernel;
+          }
+        }
+        if (rows_now < n || n >= opt.max_rows) break;
+      }
+    });
   }
 
   std::vector<int> kv_slots(const StepInput& in) const {
@@ -461,6 +517,18 @@ std::map<std::string, std::vector<float>> CudaModel::calibrate(const std::vector
     w.squares = DeviceBuffer<float>(0);
   });
   return result;
+}
+
+std::string CudaModel::tuning() const {
+  std::string text;
+  for (const auto& [kind, choices] : impl_->tuned) {
+    const auto& [out, in, int4] = kind;
+    text += std::to_string(out) + "x" + std::to_string(in) + (int4 ? " int4:" : " fp16:");
+    for (const auto& [n, kernel] : choices)
+      text += " " + std::to_string(n) + "=" + (kernel == kRegularCores ? "regular" : std::to_string(kernel));
+    text += "; ";
+  }
+  return text;
 }
 
 bool CudaModel::calibrated() const { return impl_->calibrated; }

@@ -1,0 +1,22 @@
+{
+  "benchmark": "engine",
+  "commit": "0993ed1a73d2f1c0af8802796cefcbf0f8c5f3b8",
+  "gpu": "Tesla T4",
+  "driver": "580.82.07",
+  "model": "Qwen2.5-1.5B-Instruct",
+  "precision": "fp16",
+  "calibrated": false,
+  "tensor_core_rows": 4,
+  "prompt_tokens": 64,
+  "output_tokens": 64,
+  "max_rows_per_step": 128,
+  "runs": 3,
+  "weight_gb": 3.0877,
+  "kv_pool_gb": 0.1321,
+  "gpu_memory_gb": 3.7338,
+  "bandwidth_gb_per_s": 269.897,
+  "results": [
+    {"concurrency": 8, "requests_per_run": 16, "output_tokens_per_s": {"median": 245.7796, "min": 245.0254, "max": 247.3228}, "ttft_ms": {"p50": 140.658, "p99": 357.024}, "itl_ms": {"p50": 28.3711, "p99": 76.8192}, "kernel_ms": {"add": 0.714, "attention": 105.174, "embed": 1.750, "kv_store": 17.079, "linear_attn": 674.863, "linear_mlp": 2769.027, "linear_output": 530.568, "norm": 67.119, "rope": 18.893, "sample": 30.816, "swiglu": 35.192}},
+    {"concurrency": 32, "requests_per_run": 64, "output_tokens_per_s": {"median": 467.0332, "min": 465.1199, "max": 469.4418}, "ttft_ms": {"p50": 251.343, "p99": 1515.074}, "itl_ms": {"p50": 53.6235, "p99": 84.3279}, "kernel_ms": {"add": 1.039, "attention": 172.928, "embed": 2.368, "kv_store": 19.329, "linear_attn": 1307.958, "linear_mlp": 5999.145, "linear_output": 940.662, "norm": 79.605, "rope": 22.599, "sample": 35.289, "swiglu": 94.454}}
+  ]
+}

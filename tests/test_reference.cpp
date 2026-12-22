@@ -1,4 +1,4 @@
-// test_reference cpu|cuda|cuda-tensor-core MODEL_DIR REFERENCE.safetensors TOLERANCE [RESULT.json]
+// test_reference cpu|cuda|cuda-tensor-core|cuda-tuned MODEL_DIR REFERENCE.safetensors TOLERANCE [RESULT.json]
 //
 // Compares an engine with Hugging Face outputs from tools/make_reference.py.
 // For each prompt N the reference holds:
@@ -66,7 +66,7 @@ class CpuEngine : public Engine {
 #if defined(PAGEDLLM_HAS_CUDA)
 class CudaEngine : public Engine {
  public:
-  CudaEngine(const std::string& dir, bool tensor_cores) : model_(dir, options(dir, tensor_cores)), table_(model_.max_blocks()) {
+  CudaEngine(const std::string& dir, int tensor_core_rows) : model_(dir, options(dir, tensor_core_rows)), table_(model_.max_blocks()) {
     // Reversed, so that using block numbers without the table would fail.
     for (std::size_t i = 0; i < table_.size(); ++i) table_[i] = static_cast<int>(table_.size() - 1 - i);
   }
@@ -85,12 +85,12 @@ class CudaEngine : public Engine {
   }
 
  private:
-  static CudaModelOptions options(const std::string& dir, bool tensor_cores) {
+  static CudaModelOptions options(const std::string& dir, int tensor_core_rows) {
     CudaModelOptions o;
     const auto limit = ModelConfig::load(dir + "/config.json").max_positions;
     o.max_length = static_cast<int>(std::min<std::size_t>(192, limit));
     o.max_rows = o.max_length;
-    o.tensor_core_rows = tensor_cores ? 1 : 0;
+    o.tensor_core_rows = tensor_core_rows;
     o.block_size = 16;
     o.num_blocks = o.max_length / o.block_size;
     return o;
@@ -104,8 +104,9 @@ class CudaEngine : public Engine {
 static std::unique_ptr<Engine> make_engine(const std::string& backend, const std::string& dir) {
   if (backend == "cpu") return std::make_unique<CpuEngine>(dir);
 #if defined(PAGEDLLM_HAS_CUDA)
-  if (backend == "cuda") return std::make_unique<CudaEngine>(dir, false);
-  if (backend == "cuda-tensor-core") return std::make_unique<CudaEngine>(dir, true);
+  if (backend == "cuda") return std::make_unique<CudaEngine>(dir, 0);
+  if (backend == "cuda-tensor-core") return std::make_unique<CudaEngine>(dir, 1);
+  if (backend == "cuda-tuned") return std::make_unique<CudaEngine>(dir, -1);
 #endif
   throw std::invalid_argument("unknown backend " + backend);
 }
@@ -208,7 +209,7 @@ static int run(int argc, char** argv) {
 
 int main(int argc, char** argv) {
   if (argc < 5 || argc > 6) {
-    std::fprintf(stderr, "usage: %s cpu|cuda|cuda-tensor-core MODEL_DIR REFERENCE.safetensors TOLERANCE [RESULT.json]\n", argv[0]);
+    std::fprintf(stderr, "usage: %s cpu|cuda|cuda-tensor-core|cuda-tuned MODEL_DIR REFERENCE.safetensors TOLERANCE [RESULT.json]\n", argv[0]);
     return 2;
   }
 #if defined(PAGEDLLM_HAS_CUDA)

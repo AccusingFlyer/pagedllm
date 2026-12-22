@@ -39,10 +39,10 @@ def stream(path, body):
 
 
 server = subprocess.Popen(
-    [binary, "--model", model, "--port", str(port), "--max-sequences", "4", "--max-length", "96", "--num-blocks", "12"],
+    [binary, "--model", model, "--port", str(port), "--max-sequences", "4", "--max-length", "96", "--num-blocks", "12", "--tensor-core-rows", "0"],
     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 try:
-    if "listening" not in server.stdout.readline():
+    if not any("listening" in line for line in server.stdout):
         error = server.stderr.read()
         print(error)
         skip = "no CUDA GPU" in error and os.environ.get("PAGEDLLM_REQUIRE_GPU") != "1"

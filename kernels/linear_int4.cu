@@ -57,43 +57,6 @@ __global__ void linear_int4_kernel(const float* __restrict__ x, int n, int in, c
   }
 }
 
-// One row, with less arithmetic. For the 8 weights of a word,
-//   sum of w * x = scale * (sum of v * x) + offset * (sum of x)
-// where v = 1 + code / 16 needs no multiplication. The sums of x are the same
-// for every output, so each block works them out once in shared memory.
-constexpr int kMaxFactoredInputs = 16384;
-__global__ void linear_int4_factored_kernel(const float* __restrict__ x, int in, const unsigned* __restrict__ w,
-                                            const half2* __restrict__ params, const float* __restrict__ bias,
-                                            int out, float* __restrict__ y) {
-  __shared__ float x_sum[kMaxFactoredInputs / 8];
-  const int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
-  const float4* x4 = reinterpret_cast<const float4*>(x);
-  for (int i = threadIdx.x; i < in / 8; i += blockDim.x) {
-    const float4 lo = x4[2 * i], hi = x4[2 * i + 1];
-    x_sum[i] = lo.x + lo.y + lo.z + lo.w + hi.x + hi.y + hi.z + hi.w;
-  }
-  __syncthreads();
-  for (int k = 0; k < kOutputsPerWarp; ++k) {
-    const int o = static_cast<int>(blockIdx.x) * kOutputsPerBlock + k * kWarps + warp;
-    if (o >= out) break;
-    const unsigned* w_row = w + static_cast<std::size_t>(o) * (in / 8);
-    const half2* params_row = params + static_cast<std::size_t>(o) * (in / 32);
-    float acc = 0;
-    for (int i = lane; i < in / 8; i += 32) {
-      const unsigned word = w_row[i];
-      const GroupLine line(params_row[i / 4]);
-      float v[8];
-#pragma unroll
-      for (int j = 0; j < 8; ++j) v[j] = GroupLine::one_plus_code(word, j);
-      const float dot = add_dot(add_dot(0.0f, make_float4(v[0], v[1], v[2], v[3]), x4[2 * i]),
-                                make_float4(v[4], v[5], v[6], v[7]), x4[2 * i + 1]);
-      acc = madd(line.offset, x_sum[i], madd(line.scale, dot, acc));
-    }
-    acc = warp_sum(acc);
-    if (lane == 0) y[o] = bias ? acc + bias[o] : acc;
-  }
-}
-
 __global__ void embed_int4_kernel(const int* tokens, const unsigned* w, const half2* params, int d, float* y) {
   const std::size_t row = tokens[blockIdx.x];
   float* out = y + static_cast<std::size_t>(blockIdx.x) * d;
@@ -104,16 +67,12 @@ __global__ void embed_int4_kernel(const int* tokens, const unsigned* w, const ha
 }  // namespace
 
 void linear_int4(const float* x, int n, int in, const std::uint32_t* w, const half2* params,
-                 const float* bias, int out, float* y, bool factored) {
+                 const float* bias, int out, float* y) {
   if (in % 32) throw std::invalid_argument("linear_int4: input size must be a multiple of 32");
   if (n == 0) return;
   const unsigned columns = div_up(out, kOutputsPerBlock);
   if (n == 1) {
-    if (factored && in <= kMaxFactoredInputs) {
-      LAUNCH(columns, kThreads, linear_int4_factored_kernel, x, in, w, params, bias, out, y);
-    } else {
-      LAUNCH(columns, kThreads, linear_int4_kernel<1>, x, n, in, w, params, bias, out, y);
-    }
+    LAUNCH(columns, kThreads, linear_int4_kernel<1>, x, n, in, w, params, bias, out, y);
   } else {
     LAUNCH(dim3(columns, div_up(n, 8)), kThreads, linear_int4_kernel<8>, x, n, in, w, params, bias, out, y);
   }

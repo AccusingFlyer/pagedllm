@@ -1,6 +1,11 @@
 # What the next Kaggle run does. Sourced by entry.sh, cheapest checks first.
 # Change this file and push to main to change the run; the notebook stays the same.
 # Benchmark JSON goes in $RES, build output in $BUILD.
+#
+# This run: the final comparison (milestone 6). pagedllm and vLLM here, then
+# llama.cpp in steps_llama.sh, which spends most of its time compiling. On Colab
+# that is a second notebook cell, so results so far are downloaded first.
+BUDGET_S=6000
 
 source "$REPO/kaggle/steps_common.sh"
 
@@ -16,7 +21,7 @@ if [ -n "${bw:-}" ] && step download 300 bash -c download; then
   # Real weights against Hugging Face.
   if step make_reference 300 python3 "$REPO/tools/make_reference.py" "$SMALL" /tmp/ref.safetensors; then
     step reference_fp16 180 "$BUILD/test_reference" cuda "$SMALL" /tmp/ref.safetensors 0.5 "$RES/reference_fp16.json"
-    step reference_tensor_core 180 "$BUILD/test_reference" cuda-tensor-core "$SMALL" /tmp/ref.safetensors 0.5 "$RES/reference_tensor_core.json"
+    step reference_tuned 180 "$BUILD/test_reference" cuda-tuned "$SMALL" /tmp/ref.safetensors 0.5 "$RES/reference_tuned.json"
   fi
 
   engine() {  # engine NAME MODEL PRECISION TENSOR_CORE_ROWS [EXTRA OPTIONS]
@@ -25,16 +30,17 @@ if [ -n "${bw:-}" ] && step download 300 bash -c download; then
       --prompt 64 --output 64 --runs 3 --bandwidth "$bw" --profile --out "$RES/engine_$name.json" "$@"
   }
   # Same settings as the earlier runs in results/, for before and after.
-  engine 1.5b_fp16 "$LARGE" fp16 4 --concurrency 1,8,32
-  engine 1.5b_int4all "$LARGE" int4-all 4 --concurrency 1,8,32
-  # The server's default step size, which shortens the pauses that prompts cause.
-  engine 1.5b_fp16_rows128 "$LARGE" fp16 4 --concurrency 8,32 --max-rows 128
-  engine 1.5b_int4all_rows128 "$LARGE" int4-all 4 --concurrency 8,32 --max-rows 128
+  engine 1.5b_fp16 "$LARGE" fp16 -1 --concurrency 1,8,32
+  engine 1.5b_int4all "$LARGE" int4-all -1 --concurrency 1,8,32
 fi
 
-# Rehearse the comparison with vLLM. Its numbers do not depend on our kernels.
+# The same HTTP benchmark for every server, on this one GPU.
 if [ -n "${bw:-}" ]; then
   source "$REPO/kaggle/compare_common.sh"
   compare_pagedllm
   compare_vllm
+  if [ -d /kaggle/input ]; then  # on Kaggle: one run does it all
+    BUDGET_S=16000
+    compare_llama
+  fi
 fi
