@@ -5,7 +5,7 @@
 //   POST /v1/completions        prompt is text or an array of token IDs
 //   POST /v1/chat/completions   text messages
 //   GET  /v1/models, /health
-// Supported fields: max_tokens, temperature, seed, stream. A field that would
+// Supported fields: max_tokens, temperature, seed, stream, ignore_eos. A field that would
 // change the output but is not supported is an error, never silently ignored.
 #include <httplib.h>
 
@@ -147,12 +147,12 @@ class Api {
           };
           if (const auto e = tokens->next()) {
             const std::string text = utf8->push(visible(*e));
-            // Once the client is gone, let the blocks go to other requests.
-            return text.empty() || piece(text, "null");
+            // One event per token, even if it completes no character yet.
+            // A failed write means the client is gone, which ends the request.
+            if (!e->finished) return piece(text, "null");
+            return piece(text + utf8->finish(), e->stopped ? "\"stop\"" : "\"length\"");
           }
-          if (tokens->error().empty()) {
-            piece(utf8->finish(), tokens->stopped() ? "\"stop\"" : "\"length\"");
-          } else {
+          if (!tokens->error().empty()) {
             const std::string s = "data: {\"error\": {\"message\": " + json_string(tokens->error()) + "}}\n\n";
             sink.write(s.data(), s.size());
           }
@@ -214,7 +214,8 @@ class Api {
     r.temperature = temperature ? static_cast<float>(temperature->number()) : 1.0f;
     const Json* seed = given(body, "seed");
     r.seed = seed ? static_cast<std::uint64_t>(seed->integer()) : (std::uint64_t(std::random_device{}()) << 32 | std::random_device{}());
-    r.stop_tokens = stop_;
+    const Json* ignore_eos = given(body, "ignore_eos");  // extension, also in vLLM and llama.cpp
+    if (!ignore_eos || !ignore_eos->boolean()) r.stop_tokens = stop_;
     return r;
   }
 

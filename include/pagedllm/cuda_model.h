@@ -31,6 +31,7 @@ struct CudaModelOptions {
   // Batched output can then differ slightly from single-request output,
   // because the two use different kernels with different rounding.
   int tensor_core_rows = 0;
+  bool grouped_attention = false;  // load keys and values once per group of query heads
 };
 
 // Qwen2 on the GPU with FP16 or INT4 weights and a paged FP16 KV cache. Deciding which
