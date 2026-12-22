@@ -20,7 +20,7 @@ ensure_tools() {
 }
 
 build() {
-  cmake -S "$REPO" -B "$BUILD" -DPAGEDLLM_CUDA=ON && cmake --build "$BUILD" -j "$(nproc)" --verbose
+  cmake -S "$REPO" -B "$BUILD" -DPAGEDLLM_CUDA=ON -DPAGEDLLM_SERVER=ON && cmake --build "$BUILD" -j "$(nproc)" --verbose
 }
 
 MODELS=/tmp/models
@@ -61,6 +61,7 @@ else
 fi
 
 if [ "$data" = 1 ]; then
+  step tokenizer 120 python3 "$REPO/tools/check_tokenizer.py" "$BUILD/test_tokenizer" "$SMALL"
   # Real weights against Hugging Face.
   if step make_reference 300 python3 "$REPO/tools/make_reference.py" "$SMALL" /tmp/ref.safetensors; then
     step reference_fp16 180 "$BUILD/test_reference" cuda "$SMALL" /tmp/ref.safetensors 0.5 "$RES/reference_fp16.json"

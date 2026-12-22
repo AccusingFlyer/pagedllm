@@ -49,11 +49,22 @@ def reference(model, prompts, eos):
     return out
 
 
+def tiny_tokenizer(path):
+    """Printable ASCII, space, newline, two merges and the special tokens."""
+    symbols = {32: "\u0120", 10: "\u010a"}
+    vocab = {symbols.get(b, chr(b)): i for i, b in enumerate([10, *range(32, 127)])}
+    vocab |= {"th": len(vocab), "the": len(vocab) + 1}
+    special = ["<|endoftext|>", "<|im_start|>", "<|im_end|>"]
+    added = [{"id": len(vocab) + i, "content": s, "special": True} for i, s in enumerate(special)]
+    with open(path, "w") as f:
+        json.dump({"model": {"type": "BPE", "vocab": vocab, "merges": ["t h", "th e"]}, "added_tokens": added}, f)
+
+
 def tiny(out_dir):
-    torch.manual_seed(1)  # chosen so no top-2 gap is close to rounding error
+    torch.manual_seed(4)  # chosen so no top-2 gap is close to rounding error
     for name, tied in [("tied", True), ("untied", False)]:
         config = Qwen2Config(
-            vocab_size=96, hidden_size=64, intermediate_size=96, num_hidden_layers=2,
+            vocab_size=128, hidden_size=64, intermediate_size=96, num_hidden_layers=2,
             num_attention_heads=8, num_key_value_heads=2, max_position_embeddings=128,
             tie_word_embeddings=tied, initializer_range=0.2,
         )
@@ -65,7 +76,9 @@ def tiny(out_dir):
         model.to(torch.bfloat16).save_pretrained(d)
         os.remove(os.path.join(d, "generation_config.json"))
         model = Qwen2ForCausalLM.from_pretrained(d, dtype=torch.float32).eval()
-        prompts = [torch.randint(0, 96, (n,)).tolist() for n in (1, 7, 20)]
+        if tied:
+            tiny_tokenizer(os.path.join(d, "tokenizer.json"))
+        prompts = [torch.randint(0, 128, (n,)).tolist() for n in (1, 7, 20)]
         save_file(reference(model, prompts, -1), os.path.join(d, "reference.safetensors"))
 
 

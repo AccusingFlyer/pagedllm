@@ -57,7 +57,10 @@ class Scheduler {
   explicit Scheduler(const SchedulerOptions& options);
   ~Scheduler();
 
-  // Returns the request's ID. Throws std::invalid_argument if it could never run.
+  // Throws std::invalid_argument if the request could never run. Reads only
+  // fixed settings, so any thread may call it.
+  void validate(const Request& request) const;
+  // Validates, queues the request and returns its ID.
   std::uint64_t add(const Request& request);
   // Drops a request. Only between steps. Unknown or finished IDs are ignored.
   void cancel(std::uint64_t id);

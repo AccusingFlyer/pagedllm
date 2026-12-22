@@ -18,10 +18,15 @@ class Engine {
                            tensor_core_rows}),
         scheduler_(o) {}
 
-  std::uint64_t add(const Request& r) {
+  // Throws std::invalid_argument if the request could never run. Thread safe.
+  void validate(const Request& r) const {
     for (const int t : r.prompt)
       if (t < 0 || static_cast<std::size_t>(t) >= model_.config().vocab_size)
         throw std::invalid_argument("token id out of range: " + std::to_string(t));
+    scheduler_.validate(r);
+  }
+  std::uint64_t add(const Request& r) {
+    validate(r);
     return scheduler_.add(r);
   }
   void cancel(std::uint64_t id) { scheduler_.cancel(id); }

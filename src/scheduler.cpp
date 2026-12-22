@@ -30,7 +30,7 @@ Scheduler::Scheduler(const SchedulerOptions& o)
 }
 Scheduler::~Scheduler() = default;
 
-std::uint64_t Scheduler::add(const Request& r) {
+void Scheduler::validate(const Request& r) const {
   if (r.prompt.empty()) throw std::invalid_argument("prompt is empty");
   if (r.max_new_tokens <= 0) throw std::invalid_argument("max_new_tokens must be positive");
   if (!(r.temperature >= 0)) throw std::invalid_argument("temperature must not be negative");
@@ -38,6 +38,10 @@ std::uint64_t Scheduler::add(const Request& r) {
   const std::size_t limit = std::min<std::size_t>(opt_.max_length, std::size_t(opt_.num_blocks) * opt_.block_size);
   if (r.prompt.size() + static_cast<std::size_t>(r.max_new_tokens) > limit)
     throw std::invalid_argument("prompt plus output exceeds the limit of " + std::to_string(limit) + " tokens");
+}
+
+std::uint64_t Scheduler::add(const Request& r) {
+  validate(r);
   auto s = std::make_unique<Sequence>();
   s->id = next_id_++;
   s->request = r;
