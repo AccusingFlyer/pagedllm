@@ -77,12 +77,14 @@ template <typename T>
 T shuffle(T value, int source_lane) {
   static_assert(sizeof(T) <= 8, "shuffle type too large");
   const int first = tl.current / 32 * 32, me = tl.current;
-  std::memcpy(&tl.exchange[me], &value, sizeof(T));
+  // Two buffers used in turn: a lane may reach the next shuffle, and write its
+  // value there, before slower lanes have read this one.
+  std::uint64_t* buffer = &tl.exchange[tl.warp[me / 32].generation % 2 * tl.threads];
+  std::memcpy(&buffer[me], &value, sizeof(T));
   wait(tl.warp[me / 32], warp_size());
   T out = value;  // an out-of-range source returns the caller's own value
   if (source_lane >= 0 && source_lane < warp_size())
-    std::memcpy(&out, &tl.exchange[first + source_lane], sizeof(T));
-  wait(tl.warp[me / 32], warp_size());
+    std::memcpy(&out, &buffer[first + source_lane], sizeof(T));
   return out;
 }
 

@@ -64,12 +64,13 @@ static void run_block() {
   const int n = tl.threads;
   tl.all = {};
   tl.warp.assign((n + 31) / 32, {});
-  tl.exchange.assign(n, 0);
+  tl.exchange.assign(2 * n, 0);
   tl.done.assign(n, false);
   tl.stack_pointer.assign(n, nullptr);
   while (static_cast<int>(tl.stacks.size()) < n) tl.stacks.emplace_back(kStackBytes);
   for (int i = 0; i < n; ++i) {
-    auto top = reinterpret_cast<std::uintptr_t>(tl.stacks[i].data() + kStackBytes) & ~std::uintptr_t(15);
+    // Offset each stack a little, or all of them compete for the same cache lines.
+    auto top = reinterpret_cast<std::uintptr_t>(tl.stacks[i].data() + kStackBytes - i % 64 * 576) & ~std::uintptr_t(15);
     auto* sp = reinterpret_cast<void**>(top);
     *--sp = nullptr;  // keeps the stack aligned as if fiber_main had been called
     *--sp = reinterpret_cast<void*>(&fiber_main);
@@ -98,7 +99,7 @@ void launch(dim3 grid, dim3 block, const std::function<void()>& body) {
     std::fprintf(stderr, "CUDA emulator: invalid launch size\n");
     std::abort();
   }
-#pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(dynamic) if (blocks > 64)
   for (long b = 0; b < blocks; ++b) {
     tl.grid = grid;
     tl.block = block;

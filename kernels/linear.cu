@@ -43,9 +43,10 @@ __global__ void linear_kernel(const float* __restrict__ x, int n, int in, const 
     }
 #pragma unroll
     for (int t = 0; t < kTile; ++t) {
-      const float sum = warp_sum(acc[t]);
-      if (lane == 0 && t < rows)
-        y_tile[static_cast<std::size_t>(t) * out + o] = bias ? sum + bias[o] : sum;
+      if (t < rows) {
+        const float sum = warp_sum(acc[t]);
+        if (lane == 0) y_tile[static_cast<std::size_t>(t) * out + o] = bias ? sum + bias[o] : sum;
+      }
     }
   }
 }

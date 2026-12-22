@@ -22,8 +22,8 @@ if(PAGEDLLM_ASAN)
 endif()
 
 # CPU reference backend. Every CUDA kernel is tested against it.
-add_library(pagedllm_cpu src/config.cpp src/cpu_model.cpp src/cpu_ops.cpp src/json.cpp
-                         src/safetensors.cpp)
+add_library(pagedllm_cpu src/block_manager.cpp src/config.cpp src/cpu_model.cpp src/cpu_ops.cpp
+                         src/json.cpp src/safetensors.cpp src/scheduler.cpp)
 target_include_directories(pagedllm_cpu PUBLIC include)
 target_compile_options(pagedllm_cpu PRIVATE -Wall -Wextra)
 find_package(OpenMP COMPONENTS CXX)  # optional: spreads the CPU math over all cores
@@ -34,19 +34,20 @@ endif()
 add_executable(pagedllm src/main.cpp)
 target_link_libraries(pagedllm PRIVATE pagedllm_cpu)
 
-foreach(name cpu_ops loader reference)
+foreach(name cpu_ops loader reference scheduler)
   add_executable(test_${name} tests/test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE pagedllm_cpu)
   target_compile_options(test_${name} PRIVATE -Wall -Wextra)
 endforeach()
 add_test(NAME cpu_ops COMMAND test_cpu_ops)
 add_test(NAME loader COMMAND test_loader)
+add_test(NAME scheduler COMMAND test_scheduler)
 # Tiny random models checked against Hugging Face output (tools/make_reference.py).
 foreach(kind tied untied)
   set(dir ${CMAKE_SOURCE_DIR}/tests/data/tiny_qwen2/${kind})
   add_test(NAME reference_${kind} COMMAND test_reference cpu ${dir} ${dir}/reference.safetensors 5e-5)
 endforeach()
-set_tests_properties(cpu_ops loader reference_tied reference_untied PROPERTIES LABELS cpu)
+set_tests_properties(cpu_ops loader scheduler reference_tied reference_untied PROPERTIES LABELS cpu)
 
 set(CUDA_SOURCES kernels/attention.cu kernels/elementwise.cu kernels/linear.cu kernels/sample.cu
                  src/cuda_model.cu)
@@ -81,7 +82,10 @@ if(TARGET pagedllm_cuda)
   add_executable(test_cuda_ops tests/test_cuda_ops.cu)
   target_link_libraries(test_cuda_ops PRIVATE pagedllm_cuda)
   add_test(NAME cuda_ops COMMAND test_cuda_ops)
-  set(cuda_tests cuda_ops)
+  add_executable(test_engine tests/test_engine.cpp)
+  target_link_libraries(test_engine PRIVATE pagedllm_cuda)
+  add_test(NAME engine COMMAND test_engine ${CMAKE_SOURCE_DIR}/tests/data/tiny_qwen2/tied)
+  set(cuda_tests cuda_ops engine)
   foreach(kind tied untied)
     set(dir ${CMAKE_SOURCE_DIR}/tests/data/tiny_qwen2/${kind})
     add_test(NAME cuda_reference_${kind}

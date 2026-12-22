@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "pagedllm/config.h"
+#include "pagedllm/step.h"
 
 namespace pagedllm {
 
@@ -17,17 +18,6 @@ struct CudaModelOptions {
   int max_length = 4096;   // longest sequence, prompt plus output
   int block_size = 16;     // positions per KV block
   int num_blocks = 256;    // KV blocks in the pool, shared by all sequences
-};
-
-// One forward pass over tokens from any mix of sequences. Rows of a sequence
-// must be in position order. Every earlier position of that sequence must be in
-// the KV pool already or appear earlier in the same step.
-struct StepInput {
-  std::vector<int> token, sequence, position;  // one entry per row
-  std::vector<int> block_table;                // [max_sequences, max_blocks()], unused entries -1
-  std::vector<int> output_rows;                // rows whose next token is wanted
-  std::vector<float> temperature;              // per output row; 0 = greedy
-  std::vector<std::uint64_t> seed;             // per output row
 };
 
 // Qwen2 on the GPU with FP16 weights and a paged FP16 KV cache. Deciding which
