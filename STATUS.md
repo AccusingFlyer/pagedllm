@@ -4,18 +4,26 @@
 |---|---|---|
 | 0 | Repo, CI, GPU loop | Done. First T4 run passed: `results/2026-12-21-t4-bandwidth/` |
 | 1 | CPU reference engine | Done. Matches Hugging Face: `results/2026-12-21-cpu-reference/` |
-| 2 | CUDA FP16 engine | **Next** |
+| 2 | CUDA FP16 engine | Written, passes in emulation. **Needs a GPU run** |
+| 3 | Paged KV cache, continuous batching | Written, passes in emulation. **Needs a GPU run** |
+| 4 | INT4 kernels | Written, passes in emulation. **Needs a GPU run** for memory, speed and perplexity |
+| 5 | Profile and optimize | Tools and a tensor core matmul are written. Needs GPU timings to find the real bottleneck |
+
+"Emulation" means the real kernel source compiled for the CPU by `tests/emu`. It checks logic and memory access. It says nothing about speed, and cannot prove the code works on a GPU.
 
 ## Works
-- CPU engine (`src/cpu_model.cpp`): safetensors loading, Qwen2 forward pass, KV cache, greedy decoding. Token IDs in and out; no tokenizer yet.
-- GPU loop on Colab (`kaggle/colab.ipynb`). `results.zip` comes back even when steps fail.
-- Measured T4 read bandwidth: 269.4 GB/s median (official figure: 320). This is the ceiling for decode speed.
+- CPU engine (`src/cpu_model.cpp`), matching Hugging Face on 0.5B and 1.5B.
+- Scheduler and block manager: 3,000 randomized runs with preemption, prefix sharing and cancellation, no leaked blocks.
+- GPU loop on Colab (`kaggle/colab.ipynb`).
+- Measured T4 read bandwidth: 269.4 GB/s median. This is the ceiling for decode speed.
 
 ## Next
-Milestone 2: a CUDA kernel for each function in `include/pagedllm/cpu_ops.h`, each unit tested against the CPU version, then the full model in FP16 with NaN and infinity checks. Then replace `kernels/axpy.cu`, which only exists to test the GPU loop.
+1. Read `results.zip` from the next run: `test_gpu`, the two `reference_*` steps, `kernels.json`, `engine_*.json`, `ppl_*.json`.
+2. Tighten the 0.5 logit tolerance in `kaggle/steps.sh` to what was measured.
+3. Pick `tensor_core_rows` from `kernels.json`, and the milestone 5 bottleneck from the `kernel_ms` profiles.
 
 ## Waiting on the owner
-Nothing. The next GPU run comes when the milestone 2 kernels are ready.
+- One Colab run (same link as before, **Runtime > Run all**), then `results.zip`.
 
 ## Known problems
 - Kaggle refuses to run notebooks for the owner's new account ("Your account is too new"). Colab is the fallback. Retry Kaggle before the long benchmarks.

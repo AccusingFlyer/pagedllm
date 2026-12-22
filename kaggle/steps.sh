@@ -62,7 +62,7 @@ fi
 
 if [ "$data" = 1 ]; then
   # Real weights against Hugging Face.
-  if step make_reference 300 python3 -I "$REPO/tools/make_reference.py" "$SMALL" /tmp/ref.safetensors; then
+  if step make_reference 300 python3 "$REPO/tools/make_reference.py" "$SMALL" /tmp/ref.safetensors; then
     step reference_fp16 180 "$BUILD/test_reference" cuda "$SMALL" /tmp/ref.safetensors 0.5 "$RES/reference_fp16.json"
     step reference_tensor_core 180 "$BUILD/test_reference" cuda-tensor-core "$SMALL" /tmp/ref.safetensors 0.5 "$RES/reference_tensor_core.json"
   fi
@@ -76,7 +76,7 @@ if [ "$data" = 1 ]; then
   engine 1.5b_int4 "$LARGE" int4 0
   engine 1.5b_int4all_tc "$LARGE" int4-all 8
 
-  if step make_tokens 120 python3 -I "$REPO/tools/make_tokens.py" "$SMALL" /tmp/tokens.safetensors; then
+  if step make_tokens 120 python3 "$REPO/tools/make_tokens.py" "$SMALL" /tmp/tokens.safetensors; then
     for p in fp16 int4 int4-all; do
       step "ppl_0.5b_$p" 180 "$BUILD/eval_perplexity" "$SMALL" /tmp/tokens.safetensors "$p" 64 "$RES/ppl_0.5b_$p.json" 8
       step "ppl_1.5b_$p" 240 "$BUILD/eval_perplexity" "$LARGE" /tmp/tokens.safetensors "$p" 64 "$RES/ppl_1.5b_$p.json" 8
