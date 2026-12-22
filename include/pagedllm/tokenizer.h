@@ -46,7 +46,8 @@ class Tokenizer {
 std::vector<int> encode_chat(const Tokenizer& t,
                              const std::vector<std::pair<std::string, std::string>>& messages);
 
-// Collects token bytes and releases only whole UTF-8 characters.
+// Collects token bytes and releases only whole UTF-8 characters. A model can
+// produce bytes that are not valid UTF-8; those become U+FFFD.
 class Utf8Stream {
  public:
   std::string push(std::string_view bytes);

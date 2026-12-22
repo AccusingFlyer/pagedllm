@@ -48,6 +48,10 @@ int main(int argc, char** argv) {
     Utf8Stream s;
     CHECK(s.push("a\xF0\x9F") == "a" && s.push("\x98") == "" && s.push("\x80z") == "\xF0\x9F\x98\x80z", "partial UTF-8");
     CHECK(s.finish() == "" && s.push("\xE4") == "" && s.finish() == "\xEF\xBF\xBD", "unfinished UTF-8");
+    CHECK(s.push("a\xBA" "b") == "a\xEF\xBF\xBD" "b", "stray byte");
+    CHECK(s.push("\xE4\xBD" "x") == "\xEF\xBF\xBDx", "character cut short");
+    CHECK(s.push("\xED\xA0\x80") == "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD", "surrogate");
+    CHECK(s.push("\xE4") == "" && s.push("\xBD\xA0") == "\xE4\xBD\xA0" && s.finish() == "", "character in pieces");
   } catch (const std::exception& e) {
     std::fprintf(stderr, "FAIL exception: %s\n", e.what());
     return 1;

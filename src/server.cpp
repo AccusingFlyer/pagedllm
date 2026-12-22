@@ -1,5 +1,5 @@
 // pagedllm_server --model DIR [--host 127.0.0.1] [--port 8000] [--precision fp16]
-//   [--tensor-core-rows N] [--max-sequences 32] [--max-length 4096] [--num-blocks N]
+//   [--tensor-core-rows N] [--max-sequences 32] [--max-rows 128] [--max-length 4096] [--num-blocks N]
 //
 // OpenAI-style HTTP API:
 //   POST /v1/completions        prompt is text or an array of token IDs
@@ -43,6 +43,7 @@ Options parse(int argc, char** argv) {
     else if (k == "--precision") o.precision = v;
     else if (k == "--tensor-core-rows") o.tensor_core_rows = std::stoi(v);
     else if (k == "--max-sequences") o.scheduler.max_sequences = std::stoi(v);
+    else if (k == "--max-rows") o.scheduler.max_rows = std::stoi(v);
     else if (k == "--max-length") o.scheduler.max_length = std::stoi(v);
     else if (k == "--num-blocks") o.scheduler.num_blocks = std::stoi(v);
     else throw std::invalid_argument("unknown option " + k);

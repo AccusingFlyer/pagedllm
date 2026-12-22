@@ -67,10 +67,13 @@ struct GroupLine {
     scale = p.x;
     offset = p.y - p.x;
   }
-  __device__ __forceinline__ float weight(unsigned word, int j) const {
+  __device__ __forceinline__ static float one_plus_code(unsigned word, int j) {
     const int shift = 19 - 4 * j;
     const unsigned bits = shift >= 0 ? word << shift : word >> -shift;
-    return madd(scale, __uint_as_float((bits & 0x00780000u) | 0x3F800000u), offset);
+    return __uint_as_float((bits & 0x00780000u) | 0x3F800000u);
+  }
+  __device__ __forceinline__ float weight(unsigned word, int j) const {
+    return madd(scale, one_plus_code(word, j), offset);
   }
 };
 

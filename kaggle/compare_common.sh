@@ -30,7 +30,9 @@ with_server() {
 }
 
 install_vllm() {
-  python3 -m venv /tmp/vllm && /tmp/vllm/bin/pip install -q "vllm==$VLLM_VERSION" && /tmp/vllm/bin/pip freeze | grep -iE '^(vllm|torch|transformers)=='
+  # uv, because Colab's Python cannot create a normal venv (it has no ensurepip).
+  pip install -q uv && uv venv -q --clear /tmp/vllm && uv pip install -q --python /tmp/vllm/bin/python "vllm==$VLLM_VERSION" &&
+    uv pip freeze --python /tmp/vllm/bin/python | grep -iE '^(vllm|torch|transformers)=='
 }
 
 build_llama() {

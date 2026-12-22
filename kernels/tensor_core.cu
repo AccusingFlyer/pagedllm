@@ -12,6 +12,8 @@
 //   2. Each warp multiplies the patch with rows of x, in 16x16x16 pieces.
 // With many rows, each of the 4 warps takes its own rows. With few, they split
 // the depth of the patch instead and their partial sums are added at the end.
+// In that case all warps use the same rows of x, so those are copied to shared
+// memory in stage 1 as well.
 #include <mma.h>
 
 #include <stdexcept>
@@ -50,28 +52,40 @@ __global__ void scale_rows_kernel(const float* x, int n, int in, half* scaled, f
   for (int i = threadIdx.x; i < in; i += blockDim.x) out[i] = __float2half(xr[i] * inverse);
 }
 
-// Where a kernel gets its weights. load() fills patch[columns, kDepth] with
-// inputs k0 .. k0 + kDepth of consecutive output columns.
+// Copies rows of a [.., in] matrix into patch[rows, kDepth], starting at input
+// k0, in 16-byte pieces shared out over the threads of the block.
+template <int kDepth>
+__device__ __forceinline__ void copy_rows(const half* from, int rows, int k0, int in, half* patch) {
+  constexpr int kPiece = 8;
+  for (int p = threadIdx.x; p < rows * kDepth / kPiece; p += blockDim.x) {
+    const int row = p / (kDepth / kPiece), k = p % (kDepth / kPiece) * kPiece;
+    if (k0 + k < in)
+      *reinterpret_cast<uint4*>(patch + row * kDepth + k) =
+          *reinterpret_cast<const uint4*>(from + static_cast<std::size_t>(row) * in + k0 + k);
+  }
+}
+
+// Where a kernel gets its weights. load<kDepth>() fills patch[columns, kDepth]
+// with inputs k0 .. k0 + kDepth of consecutive output columns.
 struct Fp16Weights {
-  static constexpr int kDepth = 128;
+  static constexpr int kDirectDepth = 128;
   const half* w;
 
+  template <int kDepth>
   __device__ __forceinline__ void load(int first_column, int columns, int k0, int in, half* patch) const {
-    constexpr int kPiece = 8;  // values per 16-byte load
-    for (int p = threadIdx.x; p < columns * kDepth / kPiece; p += blockDim.x) {
-      const int column = p / (kDepth / kPiece), k = p % (kDepth / kPiece) * kPiece;
-      if (k0 + k < in)
-        *reinterpret_cast<uint4*>(patch + column * kDepth + k) =
-            *reinterpret_cast<const uint4*>(w + static_cast<std::size_t>(first_column + column) * in + k0 + k);
-    }
+    copy_rows<kDepth>(w + static_cast<std::size_t>(first_column) * in, columns, k0, in, patch);
   }
 };
 
 struct Int4Weights {
-  static constexpr int kDepth = 256;
+  static constexpr int kDirectDepth = 256;
   const unsigned* codes;
   const half2* params;
 
+  // Unpacks weights two at a time with FP16 arithmetic. Each thread writes its
+  // 16 weights as two 16-byte stores: writing them one by one makes the threads
+  // of a warp queue for the same few banks of shared memory.
+  template <int kDepth>
   __device__ __forceinline__ void load(int first_column, int columns, int k0, int in, half* patch) const {
     constexpr int kPiece = 16;  // codes per 8-byte load
     for (int p = threadIdx.x; p < columns * kDepth / kPiece; p += blockDim.x) {
@@ -79,27 +93,48 @@ struct Int4Weights {
       if (k0 + k >= in) continue;
       const std::size_t o = first_column + column;
       const uint2 packed = *reinterpret_cast<const uint2*>(codes + o * (in / 8) + (k0 + k) / 8);
-      const GroupLine line(params[o * (in / 32) + (k0 + k) / 32]);
-      half* out = patch + column * kDepth + k;
-#pragma unroll
-      for (int j = 0; j < 8; ++j) {
-        out[j] = __float2half(line.weight(packed.x, j));
-        out[8 + j] = __float2half(line.weight(packed.y, j));
-      }
+      const half2 line = params[o * (in / 32) + (k0 + k) / 32];
+      uint4* out = reinterpret_cast<uint4*>(patch + column * kDepth + k);
+      out[0] = unpack(packed.x, line);
+      out[1] = unpack(packed.y, line);
     }
+  }
+
+  __device__ __forceinline__ static uint4 unpack(unsigned word, half2 line) {
+    uint4 out;
+    out.x = unpack_pair(word, line);
+    out.y = unpack_pair(word >> 8, line);
+    out.z = unpack_pair(word >> 16, line);
+    out.w = unpack_pair(word >> 24, line);
+    return out;
+  }
+  // The same bit trick as GroupLine, for two FP16 values. Both codes go into the
+  // top fraction bits of 1.0, and 1 is subtracted again, which is exact.
+  __device__ __forceinline__ static unsigned unpack_pair(unsigned codes, half2 line) {
+    unsigned bits = 0x3C003C00u | (codes & 0x0Fu) << 6 | (codes & 0xF0u) << 18;
+    unsigned minus_one = 0xBC00BC00u;
+    const half2 fraction = __hadd2(*reinterpret_cast<half2*>(&bits), *reinterpret_cast<half2*>(&minus_one));
+    half2 scale, base;
+    scale.x = scale.y = line.x;
+    base.x = base.y = line.y;
+    half2 weight = __hfma2(fraction, scale, base);
+    return *reinterpret_cast<unsigned*>(&weight);
   }
 };
 
 // kRowTiles:   16-row tiles per warp
 // kRowGroups:  warps with different rows; the other warps split the depth
 // kColumnTiles: 16-column tiles per block
+// With one row group, x is staged in shared memory too.
 template <typename Weights, int kRowTiles, int kRowGroups, int kColumnTiles>
 __global__ void multiply_kernel(const half* __restrict__ x, const float* __restrict__ peak, int n, int in,
                                 Weights weights, const float* __restrict__ bias, int out, float* __restrict__ y) {
-  constexpr int kDepth = Weights::kDepth;
+  constexpr bool kStageX = kRowGroups == 1;
+  constexpr int kDepth = kStageX ? 256 : Weights::kDirectDepth;
   constexpr int kRows = kRowTiles * 16, kColumns = kColumnTiles * 16;
   constexpr int kParts = kWarps / kRowGroups;
   __shared__ __align__(32) half patch[kColumns * kDepth];
+  __shared__ __align__(32) half x_patch[kStageX ? kRows * kDepth : 16];
   __shared__ __align__(32) float tiles[kWarps][kRows * kColumns];
 
   const int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
@@ -114,7 +149,8 @@ __global__ void multiply_kernel(const half* __restrict__ x, const float* __restr
     for (int c = 0; c < kColumnTiles; ++c) wmma::fill_fragment(acc[r][c], 0.0f);
 
   for (int k0 = 0; k0 < in; k0 += kDepth) {
-    weights.load(first_column, kColumns, k0, in, patch);
+    weights.template load<kDepth>(first_column, kColumns, k0, in, patch);
+    if (kStageX) copy_rows<kDepth>(x + static_cast<std::size_t>(first_row) * in, kRows, k0, in, x_patch);
     __syncthreads();
     if (first_row < n) {
       for (int k = part * 16; k < kDepth && k0 + k < in; k += kParts * 16) {
@@ -124,7 +160,11 @@ __global__ void multiply_kernel(const half* __restrict__ x, const float* __restr
 #pragma unroll
         for (int r = 0; r < kRowTiles; ++r) {
           FragmentA a;
-          wmma::load_matrix_sync(a, x + static_cast<std::size_t>(first_row + r * 16) * in + k0 + k, in);
+          if (kStageX) {
+            wmma::load_matrix_sync(a, x_patch + r * 16 * kDepth + k, kDepth);
+          } else {
+            wmma::load_matrix_sync(a, x + static_cast<std::size_t>(first_row + r * 16) * in + k0 + k, in);
+          }
 #pragma unroll
           for (int c = 0; c < kColumnTiles; ++c) wmma::mma_sync(acc[r][c], a, b[c], acc[r][c]);
         }
@@ -168,12 +208,12 @@ void multiply(const float* x, int n, int in, Weights w, const float* bias, int o
   if (!tensor_core_shape_ok(in, out)) throw std::invalid_argument("tensor core matmul: sizes must be multiples of 32");
   if (n == 0) return;
   scale_rows(x, n, in, s);
-  if (shape < 0) shape = n <= 16 ? 0 : n <= 32 ? 1 : n <= 64 ? 2 : 4;
+  if (shape < 0) shape = n <= 16 ? 0 : n <= 32 ? 1 : n <= 256 ? 4 : 5;
   switch (shape) {
     case 0: return run_shape<1, 1, 1>(n, in, w, bias, out, s, y);  // 16 rows per block
     case 1: return run_shape<2, 1, 1>(n, in, w, bias, out, s, y);  // 32
     case 2: return run_shape<2, 2, 1>(n, in, w, bias, out, s, y);  // 64
-    case 3: return run_shape<2, 4, 1>(n, in, w, bias, out, s, y);  // 128
+    case 3: return run_shape<2, 2, 2>(n, in, w, bias, out, s, y);  // 64, twice the columns
     case 4: return run_shape<2, 4, 2>(n, in, w, bias, out, s, y);  // 128, twice the columns
     case 5: return run_shape<4, 4, 2>(n, in, w, bias, out, s, y);  // 256, twice the columns
     default: throw std::invalid_argument("tensor core matmul: unknown shape");

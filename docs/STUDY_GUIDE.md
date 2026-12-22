@@ -318,11 +318,41 @@ The p99 is the pause while other users' prompts are processed. Prompts are pure 
 
 **The likely cause.** Each tensor core load fetched a 16×16 tile straight from GPU memory. That is 32 bytes from each of 16 different rows of the weight matrix, scattered far apart. GPU memory is fast only when it can stream long contiguous pieces. The one-row kernel reads 256 bytes in a row, and it does reach full speed.
 
-**The fix being tested.** All threads of a block first copy a patch of weights into shared memory, reading each row in long contiguous pieces. The tensor cores then load their tiles from shared memory. *Pending: the numbers after this change.*
+**The fix.** All threads of a block first copy a patch of weights into shared memory, reading each row in long contiguous pieces. The tensor cores then load their tiles from shared memory. From `results/2026-12-22-t4-staged-weights`, against the fastest setup of the run before:
+
+| FP16, output tokens per second | Tiles from GPU memory | Staged in shared memory |
+|---|---|---|
+| 8 users | 197.1 | 282.1 |
+| 32 users | 533.3 | 625.3 |
+
+With 8 rows the kernel now reads 169 GB/s. Better, but still not 269.
+
+### The fix that made INT4 slower
+
+The same change took INT4 from 686 to 523 tokens per second at 32 users. The kernel timings showed why this case differs. INT4 weights take little time to read, so *unpacking* them was the cost, and the new version unpacked more slowly: 245 µs where the old one needed 150.
+
+**The likely cause: bank conflicts.** Shared memory is divided into 32 banks, and each bank serves one 4-byte access at a time. If the 32 lanes of a warp use 32 different banks, they are all served together. If they crowd onto a few banks, they queue. The unpacking code wrote one 2-byte weight at a time, and in the new layout the lanes were 32 bytes apart. So at each write, 32 lanes shared just 4 banks.
+
+**The next fix.** Each thread now unpacks its 16 weights in registers and writes them as two 16-byte stores. It also unpacks two weights at once with FP16 arithmetic, which removes a slow FP32 to FP16 conversion per weight. *Pending: the numbers after this change.*
+
+The lesson is worth telling in an interview: a change that is right for one data format can be wrong for another, and only measuring both showed it.
+
+### The pause caused by other people's prompts
+
+At 32 users, half of all tokens came within 35 ms, but the slowest 1% took 266 ms. Those are the steps that also process a new prompt. The engine allowed 512 rows per step, and a full step takes that long.
+
+Limiting a step to 128 rows splits prompts into smaller chunks:
+
+| FP16, 32 users | 512 rows | 128 rows |
+|---|---|---|
+| Inter-token latency, p99 | 266 ms | 81 ms |
+| Output tokens per second | 625 | 592 |
+
+Giving up 5% of throughput cuts the worst pauses by 69%. For a chat server that is a good trade, so 128 is the default.
 
 ### Smaller finding: launches add up
 
-With INT4, one token takes about 9 ms and needs over 450 kernel launches. Small kernels such as normalization and addition took 16% of the profiled time while doing very little work. Several were merged: adding a block's output and normalizing for the next one is now a single kernel, as is rotating a key and storing it. *Pending: the numbers after this change.*
+With INT4, one token takes about 9 ms and needs over 450 kernel launches. Small kernels such as normalization and addition took 16% of the profiled time while doing very little work. Several were merged: adding a block's output and normalizing for the next one is now a single kernel, as is rotating a key and storing it. With one FP16 user, latency per token went from 13.98 to 13.61 ms.
 
 ---
 
