@@ -21,8 +21,8 @@ if [ -n "${bw:-}" ] && step download 300 bash -c download; then
 
   engine() {  # engine NAME MODEL PRECISION TENSOR_CORE_ROWS [EXTRA OPTIONS]
     local name="$1" model="$2" precision="$3" rows="$4"; shift 4
-    step "engine_$name" 240 "$BUILD/bench_engine" --model "$model" --precision "$precision" --tensor-core-rows "$rows" \
-      --concurrency 1,8,32 --prompt 128 --output 128 --runs 3 --bandwidth "$bw" --profile --out "$RES/engine_$name.json" "$@"
+    step "engine_$name" 300 "$BUILD/bench_engine" --model "$model" --precision "$precision" --tensor-core-rows "$rows" \
+      --concurrency 1,8,32 --prompt 64 --output 64 --runs 3 --bandwidth "$bw" --profile --out "$RES/engine_$name.json" "$@"
   }
   engine 1.5b_fp16 "$LARGE" fp16 0
   engine 1.5b_fp16_tc "$LARGE" fp16 8

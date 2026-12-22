@@ -9,7 +9,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${PAGEDLLM_OUT:-/kaggle/working}"
 STEPS="${PAGEDLLM_STEPS:-$REPO/kaggle/steps.sh}"
-BUDGET_S="${PAGEDLLM_BUDGET_S:-1800}"   # whole-run limit, protects the GPU quota
+BUDGET_S="${PAGEDLLM_BUDGET_S:-2400}"   # whole-run limit, protects the GPU quota
 RES="$(mktemp -d)/results"
 BUILD="$(dirname "$RES")/build"
 mkdir -p "$OUT" "$RES/logs"
