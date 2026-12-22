@@ -26,7 +26,7 @@ struct TokenEvent {
 
 struct SchedulerOptions {
   int max_sequences = 64;   // sequences running at once
-  int max_rows = 512;       // tokens per step
+  int max_rows = 128;       // tokens per step; more is faster overall but pauses running requests longer
   int max_length = 4096;    // prompt plus output
   int block_size = 16;
   int num_blocks = 1024;

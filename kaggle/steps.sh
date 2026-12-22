@@ -24,11 +24,12 @@ if [ -n "${bw:-}" ] && step download 300 bash -c download; then
     step "engine_$name" 300 "$BUILD/bench_engine" --model "$model" --precision "$precision" --tensor-core-rows "$rows" \
       --prompt 64 --output 64 --runs 3 --bandwidth "$bw" --profile --out "$RES/engine_$name.json" "$@"
   }
-  # Same settings as results/2026-12-22-t4-first-engine-run, for before and after.
-  engine 1.5b_fp16 "$LARGE" fp16 8 --concurrency 1,8,32
+  # Same settings as the earlier runs in results/, for before and after.
+  engine 1.5b_fp16 "$LARGE" fp16 4 --concurrency 1,8,32
   engine 1.5b_int4all "$LARGE" int4-all 4 --concurrency 1,8,32
-  # Smaller steps: do they shorten the pauses that prompts cause?
-  engine 1.5b_fp16_rows128 "$LARGE" fp16 8 --concurrency 32 --max-rows 128
+  # The server's default step size, which shortens the pauses that prompts cause.
+  engine 1.5b_fp16_rows128 "$LARGE" fp16 4 --concurrency 8,32 --max-rows 128
+  engine 1.5b_int4all_rows128 "$LARGE" int4-all 4 --concurrency 8,32 --max-rows 128
 fi
 
 # Rehearse the comparison with vLLM. Its numbers do not depend on our kernels.

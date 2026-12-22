@@ -299,18 +299,41 @@ std::vector<int> encode_chat(const Tokenizer& t, const std::vector<std::pair<std
 }
 
 std::string Utf8Stream::push(std::string_view bytes) {
+  constexpr char kReplacement[] = "\xEF\xBF\xBD";  // U+FFFD
   pending_ += bytes;
-  // Hold back a trailing character whose remaining bytes have not arrived.
-  std::size_t cut = pending_.size();
-  for (std::size_t back = 1; back <= 3 && back <= pending_.size(); ++back) {
-    const auto b = static_cast<unsigned char>(pending_[pending_.size() - back]);
-    if ((b & 0xC0) == 0x80) continue;
-    const std::size_t need = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
-    if (need > back) cut = pending_.size() - back;
-    break;
+  std::string out;
+  std::size_t at = 0;
+  while (at < pending_.size()) {
+    const auto byte = [&](std::size_t i) { return static_cast<unsigned char>(pending_[at + i]); };
+    const unsigned char lead = byte(0);
+    const std::size_t length = lead < 0x80 ? 1 : lead >= 0xC2 && lead < 0xE0 ? 2 : lead >= 0xE0 && lead < 0xF0 ? 3
+                               : lead >= 0xF0 && lead < 0xF5 ? 4 : 0;
+    // How many bytes so far could belong to a valid character? The second byte
+    // has a narrower range after some lead bytes, which rules out overlong
+    // forms, surrogates and values above U+10FFFF.
+    std::size_t good = length ? 1 : 0;
+    while (good > 0 && good < length && at + good < pending_.size()) {
+      unsigned char low = 0x80, high = 0xBF;
+      if (good == 1) {
+        if (lead == 0xE0) low = 0xA0;
+        if (lead == 0xED) high = 0x9F;
+        if (lead == 0xF0) low = 0x90;
+        if (lead == 0xF4) high = 0x8F;
+      }
+      if (byte(good) < low || byte(good) > high) break;
+      ++good;
+    }
+    if (good == length && length > 0) {
+      out.append(pending_, at, length);
+      at += length;
+    } else if (good > 0 && at + good == pending_.size()) {
+      break;  // the rest may still arrive
+    } else {
+      out += kReplacement;
+      at += std::max<std::size_t>(good, 1);
+    }
   }
-  std::string out = pending_.substr(0, cut);
-  pending_.erase(0, cut);
+  pending_.erase(0, at);
   return out;
 }
 std::string Utf8Stream::finish() {

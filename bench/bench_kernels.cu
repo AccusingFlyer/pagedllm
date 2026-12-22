@@ -71,7 +71,7 @@ int run(const char* path) {
   CUDA_CHECK(cudaMemset(params.get(), 0, params.size() * 4));
   CUDA_CHECK(cudaMemset(codes.get(), 0x88, codes.size() * 4));
   const cuda::TensorCoreScratch scratch{scaled.get(), peak.get()};
-  const int shape_rows[] = {16, 32, 64, 128, 128, 256};  // rows per block, see tensor_core.cu
+  const int shape_rows[] = {16, 32, 64, 64, 128, 256};  // rows per block, see tensor_core.cu
   for (const Size& size : sizes) {
     const int out = size.out, in = size.in;
     const double weights = double(in) * out;
@@ -79,11 +79,11 @@ int run(const char* path) {
     std::snprintf(name, sizeof name, "%dx%d", out, in);
     for (const int n : {1, 2, 4, 8, 16, 32, 64, 128, 512}) {
       const double flops = 2 * n * weights, b16 = weights * 2, b4 = weights * 5 / 8;
-      if (n <= 16) {
+      if (n <= 8) {
         add("fp16", name, n, measure([&] { cuda::linear(x.get(), n, in, fp16.get(), nullptr, out, y.get()); }), flops, b16);
-        for (const bool wide : {false, true})
-          add(wide ? "int4_wide" : "int4", name, n,
-              measure([&] { cuda::linear_int4(x.get(), n, in, codes.get(), params.get(), nullptr, out, y.get(), wide); }), flops, b4);
+        for (const bool factored : {false, true})
+          add(factored ? "int4_factored" : "int4", name, n,
+              measure([&] { cuda::linear_int4(x.get(), n, in, codes.get(), params.get(), nullptr, out, y.get(), factored); }), flops, b4);
       }
       for (int shape = 0; shape < 6; ++shape) {
         if (shape_rows[shape] > std::max(16, 2 * n) || shape_rows[shape] * 8 < n) continue;

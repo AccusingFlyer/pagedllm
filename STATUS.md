@@ -7,11 +7,11 @@
 | 2 | CUDA FP16 engine | Done. Kernels match the CPU; real 0.5B weights match Hugging Face on 8 of 8 prompts, logits within 0.18 |
 | 3 | Paged KV cache, continuous batching | Done. Batched output identical to single requests on the T4, no leaked blocks |
 | 4 | INT4 kernels | Done. Memory, speed and perplexity measured |
-| 5 | Profile and optimize | **In progress.** Tensor cores: 125 to 520 tok/s at 32 users. Second fix (weights staged in shared memory, fewer launches) needs a GPU run |
-| 6 | Comparison with vLLM and llama.cpp | Scripts written. vLLM is rehearsed in the next run |
+| 5 | Profile and optimize | **In progress.** FP16 at 32 users: 125 (regular cores), 533 (tensor cores), 625 tok/s (weights staged in shared memory). p99 latency 266 to 81 ms with 128-row steps. INT4 regressed to 523 from 686; a fix is written and needs a GPU run |
+| 6 | Comparison with vLLM and llama.cpp | Scripts written. First rehearsal failed on two problems, both fixed: invalid UTF-8 from our server, and no `ensurepip` on Colab for installing vLLM |
 | 7 | README, study guide, resume bullets | Drafted. Final numbers wait for milestone 6 |
 
-Results for milestones 2 to 5 are in `results/2026-12-22-t4-first-engine-run/`. Perplexity on WikiText-2 (65,472 tokens): 1.5B FP16 10.84, INT4 calibrated 11.24, INT4-all calibrated 11.35. Weights: 3.09, 1.29 and 0.97 GB.
+Results are in `results/2026-12-22-t4-first-engine-run/` and `results/2026-12-22-t4-staged-weights/`. Perplexity on WikiText-2 (65,472 tokens): 1.5B FP16 10.84, INT4 calibrated 11.24, INT4-all calibrated 11.35. Weights: 3.09, 1.29 and 0.97 GB.
 
 `tests/emu` runs the real kernel source on the CPU. It checks logic and memory access, not speed. So far everything that passed there also passed on the T4.
 
@@ -25,8 +25,8 @@ Results for milestones 2 to 5 are in `results/2026-12-22-t4-first-engine-run/`. 
 - Measured T4 read bandwidth: 269.4 GB/s median. This is the ceiling for decode speed.
 
 ## Next
-1. Read `results.zip` from the next run. `kernels.json` times every tensor core shape and the wide INT4 loads: set the shape choice in `multiply()` (`kernels/tensor_core.cu`), the `wide` default, and `TUNED` in `kaggle/steps_common.sh`.
-2. Compare `engine_1.5b_fp16` and `engine_1.5b_int4all` with the previous run, and finish section 5 of the study guide.
+1. Read `results.zip` from the next run. `kernels.json` times every tensor core shape and `int4_factored`: set the shape choice in `multiply()` (`kernels/tensor_core.cu`), decide on the factored one-row INT4 kernel, and set `TUNED` in `kaggle/steps_common.sh`.
+2. Compare `engine_1.5b_fp16` and `engine_1.5b_int4all` with the earlier runs, and finish section 5 of the study guide.
 3. Check that the vLLM rehearsal worked, then point `kaggle/steps.sh` at `steps_compare.sh` for one run of up to three hours.
 
 ## Waiting on the owner

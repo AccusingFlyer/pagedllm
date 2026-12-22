@@ -1,0 +1,14 @@
+{
+  "commit": "72b758c6d69df6e718540be928a93ed5cb7dc1e8",
+  "backend": "cuda-tensor-core",
+  "precision": "fp16 weights and KV cache, fp32 activations",
+  "tolerance": 0.5,
+  "prompts": 8,
+  "logits_compared": 144643072,
+  "logits_over_tolerance": 0,
+  "max_abs_error": 0.197721,
+  "mean_abs_error": 0.00390481,
+  "greedy_tokens": 251,
+  "greedy_prompts_matching": 8,
+  "smallest_top2_gap": 0.00885963
+}
