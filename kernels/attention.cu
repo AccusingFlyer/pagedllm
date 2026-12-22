@@ -51,7 +51,7 @@ __global__ void attention_kernel(const float* __restrict__ q, int heads, int kv_
       for (int d = 0; d < head_dim; d += 4) {
         const float4 a = *reinterpret_cast<const float4*>(query + d);
         const float4 b = load_half4(key + d);
-        score += a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+        score = add_dot(score, a, b);
       }
       score *= scale;
     }
@@ -79,7 +79,7 @@ __global__ void attention_kernel(const float* __restrict__ q, int heads, int kv_
       for (int i = 0; i < count; ++i) {
         const half* value =
             kv.v_pool + (static_cast<std::size_t>(slot[i]) * kv_heads + kv_head) * head_dim;
-        acc += weight[i] * __half2float(value[tid]);
+        acc = madd(weight[i], __half2float(value[tid]), acc);
       }
     }
     __syncthreads();  // weight and slot are about to be reused
@@ -124,7 +124,7 @@ __global__ void grouped_kernel(const float* __restrict__ q, int kv_heads, int he
 #pragma unroll
         for (int h = 0; h < kHeads; ++h) {
           const float4 a = *reinterpret_cast<const float4*>(query + h * head_dim + d);
-          score[h] += a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+          score[h] = add_dot(score[h], a, b);
         }
       }
 #pragma unroll
@@ -167,7 +167,7 @@ __global__ void grouped_kernel(const float* __restrict__ q, int kv_heads, int he
         const float v = __half2float(
             kv.v_pool[(static_cast<std::size_t>(slot[i]) * kv_heads + kv_head) * head_dim + tid]);
 #pragma unroll
-        for (int h = 0; h < kHeads; ++h) acc[h] += weight[h][i] * v;
+        for (int h = 0; h < kHeads; ++h) acc[h] = madd(weight[h][i], v, acc[h]);
       }
     }
     __syncthreads();

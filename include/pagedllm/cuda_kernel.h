@@ -31,6 +31,21 @@ __device__ __forceinline__ float warp_max(float v) {
   return v;
 }
 
+// a * b + c with a single rounding. Spelled out so that every kernel rounds in
+// the same way, whatever the compiler would choose. The emulator rounds twice,
+// because calling a software fmaf would be slow.
+__device__ __forceinline__ float madd(float a, float b, float c) {
+#if defined(PAGEDLLM_EMULATED)
+  return a * b + c;
+#else
+  return fmaf(a, b, c);
+#endif
+}
+// sum + dot(a, b)
+__device__ __forceinline__ float add_dot(float sum, float4 a, float4 b) {
+  return madd(a.w, b.w, madd(a.z, b.z, madd(a.y, b.y, madd(a.x, b.x, sum))));
+}
+
 // Four FP16 values in one 8-byte load, widened to FP32. p must be 8-byte aligned.
 __device__ __forceinline__ float4 load_half4(const half* p) {
   uint2 raw = *reinterpret_cast<const uint2*>(p);

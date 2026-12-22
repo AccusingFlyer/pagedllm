@@ -46,13 +46,12 @@ __global__ void linear_int4_kernel(const float* __restrict__ x, int n, int in, c
       float c[8];
 #pragma unroll
       for (int j = 0; j < 8; ++j) c[j] = s * code_value(word, j);
+      const float4 lo = make_float4(c[0], c[1], c[2], c[3]), hi = make_float4(c[4], c[5], c[6], c[7]);
 #pragma unroll
       for (int t = 0; t < kTile; ++t) {
         if (t < rows) {
           const float4* b = reinterpret_cast<const float4*>(x_tile + static_cast<std::size_t>(t) * in + i);
-          const float4 lo = b[0], hi = b[1];
-          acc[t] += c[0] * lo.x + c[1] * lo.y + c[2] * lo.z + c[3] * lo.w +
-                    c[4] * hi.x + c[5] * hi.y + c[6] * hi.z + c[7] * hi.w;
+          acc[t] = add_dot(add_dot(acc[t], lo, b[0]), hi, b[1]);
         }
       }
     }
