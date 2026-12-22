@@ -196,7 +196,7 @@ One block computes one head for one row, walking over the visible positions 128 
 
 The softmax needs the largest score of the *whole* sequence, which is not known until the end. The trick: keep a running maximum and running totals. When a bigger score shows up, multiply the old totals by `exp(old max - new max)`. This gives the exact softmax in one pass, with a fixed amount of shared memory for any length. Subtracting the maximum also stops `exp` from overflowing.
 
-`attention_grouped` is the same algorithm for all the query heads that share one key/value head. Each key and value is then loaded once instead of 6 or 7 times. Measured on a T4, it is about 3 times faster with 64 rows of length 512, but 2 times *slower* with one row, because then there are only two blocks and most of the GPU has nothing to do. So `attention()` picks one by the number of rows.
+`attention_grouped` is the same algorithm for all the query heads that share one key/value head. Each key and value is then loaded once instead of 6 or 7 times. Measured on a T4, it is almost 3 times faster with 64 rows of length 512, but 2 times *slower* with one row, because then there are only two blocks and most of the GPU has nothing to do. So `attention()` picks one by the number of rows.
 
 ### 3.8 INT4 weights: `src/quantize.cpp`, `kernels/linear_int4.cu`
 
@@ -322,7 +322,7 @@ The p99 is the pause while other users' prompts are processed. Prompts are pure 
 
 ### Smaller finding: launches add up
 
-With INT4, one token takes about 9 ms and needs over 450 kernel launches. Small kernels such as normalization and addition took roughly a quarter of the profiled time while doing very little work. Several were merged: adding a block's output and normalizing for the next one is now a single kernel, as is rotating a key and storing it. *Pending: the numbers after this change.*
+With INT4, one token takes about 9 ms and needs over 450 kernel launches. Small kernels such as normalization and addition took 16% of the profiled time while doing very little work. Several were merged: adding a block's output and normalizing for the next one is now a single kernel, as is rotating a key and storing it. *Pending: the numbers after this change.*
 
 ---
 
