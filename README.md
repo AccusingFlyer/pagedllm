@@ -4,7 +4,7 @@
 
 An LLM inference engine in C++ and CUDA, written from scratch: hand-written kernels, a paged KV cache, continuous batching and INT4 weights. Target models are Qwen2.5-0.5B and 1.5B Instruct on a single Tesla T4.
 
-**In development.** The CPU reference engine matches Hugging Face. The CUDA engine is complete and passes its tests in emulation, but has not been validated on a GPU yet, so there are no speed results here. See [STATUS.md](STATUS.md).
+**In development.** The CPU and CUDA engines work and match Hugging Face. Performance tuning is under way and the comparison with vLLM and llama.cpp has not been run, so there are no headline numbers here yet. Raw measurements so far are in [results](results). See [STATUS.md](STATUS.md).
 
 ## What is inside
 

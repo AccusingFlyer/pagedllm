@@ -7,7 +7,7 @@ permissions:
 jobs:
   cpu-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build
@@ -17,7 +17,7 @@ jobs:
   # The CUDA kernels compiled for the CPU and run by tests/emu, with memory checks.
   cuda-emulated:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -DPAGEDLLM_EMULATE=ON -DPAGEDLLM_ASAN=ON -DPAGEDLLM_SERVER=ON

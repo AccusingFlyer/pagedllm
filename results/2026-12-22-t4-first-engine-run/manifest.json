@@ -1,0 +1,180 @@
+{
+  "commit": "7592dee86bf7f28ded67dfcdba1e492f77ef51ce",
+  "started_utc": "2026-12-22T04:57:13Z",
+  "finished_utc": "2026-12-22T05:32:49Z",
+  "gpus": [
+    "Tesla T4"
+  ],
+  "driver": "580.82.07",
+  "all_passed": false,
+  "steps": [
+    {
+      "step": "check_gpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "0"
+    },
+    {
+      "step": "tools",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "1"
+    },
+    {
+      "step": "build",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "75"
+    },
+    {
+      "step": "test_cpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "3"
+    },
+    {
+      "step": "test_gpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "4"
+    },
+    {
+      "step": "bench_bandwidth",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "2"
+    },
+    {
+      "step": "bench_kernels",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "6"
+    },
+    {
+      "step": "download",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "48"
+    },
+    {
+      "step": "tokenizer",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "11"
+    },
+    {
+      "step": "make_reference",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "88"
+    },
+    {
+      "step": "reference_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "10"
+    },
+    {
+      "step": "reference_tensor_core",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "11"
+    },
+    {
+      "step": "engine_1.5b_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "244"
+    },
+    {
+      "step": "engine_1.5b_fp16_tc",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "93"
+    },
+    {
+      "step": "engine_1.5b_fp16_tc_grouped",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "92"
+    },
+    {
+      "step": "engine_1.5b_int4",
+      "status": "TIMEOUT",
+      "exit_code": "124",
+      "seconds": "300"
+    },
+    {
+      "step": "engine_1.5b_int4all_tc",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "178"
+    },
+    {
+      "step": "make_tokens",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "25"
+    },
+    {
+      "step": "ppl_0.5b_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "27"
+    },
+    {
+      "step": "ppl_1.5b_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "73"
+    },
+    {
+      "step": "ppl_0.5b_int4_uncalibrated",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "50"
+    },
+    {
+      "step": "ppl_1.5b_int4_uncalibrated",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "157"
+    },
+    {
+      "step": "calibrate_0.5b",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "47"
+    },
+    {
+      "step": "ppl_0.5b_int4",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "51"
+    },
+    {
+      "step": "ppl_0.5b_int4-all",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "60"
+    },
+    {
+      "step": "calibrate_1.5b",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "150"
+    },
+    {
+      "step": "ppl_1.5b_int4",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "158"
+    },
+    {
+      "step": "ppl_1.5b_int4-all",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "171"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "benchmark": "perplexity",
+  "commit": "7592dee86bf7f28ded67dfcdba1e492f77ef51ce",
+  "gpu": "Tesla T4",
+  "driver": "580.82.07",
+  "model": "Qwen2.5-1.5B-Instruct",
+  "precision": "fp16",
+  "calibrated": false,
+  "tensor_core_rows": 8,
+  "dataset": "wikitext-2-raw-v1 test",
+  "window": 1024,
+  "windows": 64,
+  "scored_tokens": 65472,
+  "perplexity": 10.839840,
+  "weight_bytes": 3087718400
+}

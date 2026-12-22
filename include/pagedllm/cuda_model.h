@@ -31,7 +31,6 @@ struct CudaModelOptions {
   // Batched output can then differ slightly from single-request output,
   // because the two use different kernels with different rounding.
   int tensor_core_rows = 0;
-  bool grouped_attention = false;  // load keys and values once per group of query heads
 };
 
 // Where calibrate() results belong inside a model folder. If the file is there,

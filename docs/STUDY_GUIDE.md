@@ -2,7 +2,7 @@
 
 This explains how pagedllm works, for someone who knows arrays, maps and queues but has never programmed a GPU. Read it with the code open. Every section names the file it describes.
 
-**Status:** sections marked *pending* need GPU measurements that have not been taken yet. They are left empty rather than filled with guesses.
+**Status:** parts marked *pending* need GPU measurements that have not been taken yet. They are left open rather than filled with guesses.
 
 Contents: [1. The big picture](#1-the-big-picture) · [2. GPU basics](#2-gpu-basics-in-ten-minutes) · [3. Components](#3-components) · [4. Design decisions](#4-design-decisions) · [5. The bottleneck story](#5-the-bottleneck-story) · [6. Interview questions](#6-interview-questions) · [7. Exercises](#7-exercises)
 
@@ -196,7 +196,7 @@ One block computes one head for one row, walking over the visible positions 128 
 
 The softmax needs the largest score of the *whole* sequence, which is not known until the end. The trick: keep a running maximum and running totals. When a bigger score shows up, multiply the old totals by `exp(old max - new max)`. This gives the exact softmax in one pass, with a fixed amount of shared memory for any length. Subtracting the maximum also stops `exp` from overflowing.
 
-`attention_grouped` is the same algorithm for all the query heads that share one key/value head. Each key and value is then loaded once instead of 6 or 7 times.
+`attention_grouped` is the same algorithm for all the query heads that share one key/value head. Each key and value is then loaded once instead of 6 or 7 times. Measured on a T4, it is almost 3 times faster with 64 rows of length 512, but 2 times *slower* with one row, because then there are only two blocks and most of the GPU has nothing to do. So `attention()` picks one by the number of rows.
 
 ### 3.8 INT4 weights: `src/quantize.cpp`, `kernels/linear_int4.cu`
 
@@ -228,6 +228,8 @@ return madd(scale, __uint_as_float((bits & 0x00780000u) | 0x3F800000u), offset);
 ### 3.9 Tensor cores: `kernels/tensor_core.cu`
 
 The T4 has special units that multiply 16×16 matrices of FP16 numbers with FP32 sums. They are far faster at arithmetic than normal cores. They do not make memory faster, so they help only when there are many rows and the job is compute-bound.
+
+One block first copies a patch of weights into shared memory, where all four of its warps can use it. Section 5 explains why that matters. With many rows, each warp multiplies the patch with different rows. With few rows there is not enough work to split that way, so the warps share out the patch by depth and add up their partial results.
 
 Inputs must be FP16, and activations may be too large for that. So each row is divided by its largest value first, and the result is multiplied back afterwards.
 
@@ -284,7 +286,43 @@ Two ideas here are worth remembering.
 
 ## 5. The bottleneck story
 
-*Pending.* This needs the kernel timings from a real T4 (`kernels.json` and the `kernel_ms` profiles from `bench_engine`). It will cover what was slow, how it was found, what fixed it, and the numbers before and after.
+All numbers here are from a Tesla T4 running the 1.5B model in FP16, in `results/2026-12-22-t4-first-engine-run`.
+
+### First bottleneck: arithmetic in the matmul
+
+**What was slow.** With one user the engine decoded at 72.9 tokens per second, 83% of the limit set by memory bandwidth. With 32 users it reached only 125 tokens per second in total. Batching was supposed to help far more than that.
+
+**How it was found.** `bench_engine --profile` times every kernel with GPU events. The matmuls in the feed-forward part took 82% of the time at 32 users. `bench_kernels` then timed that matmul alone for different numbers of rows:
+
+| Rows | Weights read | Arithmetic |
+|---|---|---|
+| 1 | 265.7 GB/s | 266 GFLOP/s |
+| 8 | 105.9 GB/s | 847 GFLOP/s |
+| 64 | 15.1 GB/s | 968 GFLOP/s |
+
+With one row it reads weights at the full speed of the memory (269.7 GB/s measured). There is nothing left to gain. With more rows the arithmetic column stops growing near 1,000 GFLOP/s. The kernel has changed from memory-bound to compute-bound.
+
+**What fixed it.** Tensor cores, for steps with 8 rows or more:
+
+| 32 users | Regular cores | Tensor cores |
+|---|---|---|
+| Output tokens per second | 125.2 | 520.5 |
+| Inter-token latency, p50 | 144 ms | 44 ms |
+| Inter-token latency, p99 | 1,843 ms | 294 ms |
+
+The p99 is the pause while other users' prompts are processed. Prompts are pure compute, so they gained the most.
+
+### Second bottleneck: how the tensor cores were fed
+
+**What was slow.** With 8 to 32 rows, the new kernel took almost the same time, about 0.25 ms, however many rows it had. A time that does not depend on the amount of arithmetic means the kernel is waiting for memory. But it read weights at only about 110 GB/s, 40% of what the card can do.
+
+**The likely cause.** Each tensor core load fetched a 16×16 tile straight from GPU memory. That is 32 bytes from each of 16 different rows of the weight matrix, scattered far apart. GPU memory is fast only when it can stream long contiguous pieces. The one-row kernel reads 256 bytes in a row, and it does reach full speed.
+
+**The fix being tested.** All threads of a block first copy a patch of weights into shared memory, reading each row in long contiguous pieces. The tensor cores then load their tiles from shared memory. *Pending: the numbers after this change.*
+
+### Smaller finding: launches add up
+
+With INT4, one token takes about 9 ms and needs over 450 kernel launches. Small kernels such as normalization and addition took 16% of the profiled time while doing very little work. Several were merged: adding a block's output and normalizing for the next one is now a single kernel, as is rotating a key and storing it. *Pending: the numbers after this change.*
 
 ---
 

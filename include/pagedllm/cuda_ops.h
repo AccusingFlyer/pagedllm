@@ -28,25 +28,30 @@ void linear(const float* x, int n, int in, const half* w, const float* bias, int
 
 // The same with INT4 weights in the format of quantize.h. in must be a multiple of 32.
 void linear_int4(const float* x, int n, int in, const std::uint32_t* w, const half2* params,
-                 const float* bias, int out, float* y);
+                 const float* bias, int out, float* y, bool wide = false);
 void embed_int4(const int* tokens, int n, const std::uint32_t* w, const half2* params, int d, float* y);
 
 // The same two products on tensor cores, meant for many rows at once. The
-// result is slightly less accurate because x is rounded to FP16.
+// result is slightly less accurate because x is rounded to FP16. shape picks how
+// work is divided (0 to 5, see tensor_core.cu); -1 chooses by row count.
 struct TensorCoreScratch {
-  half* x;      // [n rounded up to a multiple of 32, in]
+  half* x;      // [n rounded up to a multiple of 64, in]
   float* peak;  // [n]
 };
 bool tensor_core_shape_ok(int in, int out);  // both must be multiples of 32
 void linear_tensor_core(const float* x, int n, int in, const half* w, const float* bias, int out,
-                        const TensorCoreScratch& scratch, float* y);
+                        const TensorCoreScratch& scratch, float* y, int shape = -1);
 void linear_int4_tensor_core(const float* x, int n, int in, const std::uint32_t* w, const half2* params,
-                             const float* bias, int out, const TensorCoreScratch& scratch, float* y);
+                             const float* bias, int out, const TensorCoreScratch& scratch, float* y,
+                             int shape = -1);
 
 // sum[i] += x[r, i]^2 over the n rows. Used to measure input importance for INT4.
 void add_squares(const float* x, int n, int in, float* sum);
 
-void rms_norm(const float* x, int n, int d, const float* weight, float eps, float* y);
+// x += add, then y = rms_norm(x). One kernel for both, because launching a
+// kernel costs several microseconds and there are hundreds per token. add may be
+// null.
+void add_rms_norm(float* x, const float* add, int n, int d, const float* weight, float eps, float* y);
 
 void swiglu(const float* gate, const float* up, std::size_t n, float* h);
 
@@ -54,8 +59,10 @@ void swiglu(const float* gate, const float* up, std::size_t n, float* h);
 // the cosine and sine for every position, computed on the host in FP64.
 void rope(float* x, int n, int heads, int head_dim, const int* position, const float* table);
 
-// Copies x[n, width] into rows slot[n] of a KV pool, converting to FP16.
-void kv_store(const float* x, int n, int width, const int* slot, half* pool);
+// Applies rope to k[n, kv_heads, head_dim], then writes k and v to rows slot[n]
+// of the KV pools as FP16.
+void kv_store(const float* k, const float* v, int n, int kv_heads, int head_dim, const int* position,
+              const float* table, const int* slot, half* k_pool, half* v_pool);
 
 // Paged causal grouped-query attention.
 //   q[n, heads, head_dim]
@@ -70,9 +77,14 @@ struct PagedKv {
   int max_blocks;  // row length of block_table
   int block_size;  // positions per block
 };
+//
+// attention() chooses between two kernels: one block per query head, which is
+// faster for a few rows, and one block per group of query heads that share a
+// key/value head, which loads each key and value once.
 void attention(const float* q, int n, int heads, int kv_heads, int head_dim, const PagedKv& kv,
                const int* sequence, const int* position, float* out);
-// Same result, computing all query heads that share a key/value head together.
+void attention_per_head(const float* q, int n, int heads, int kv_heads, int head_dim, const PagedKv& kv,
+                        const int* sequence, const int* position, float* out);
 void attention_grouped(const float* q, int n, int heads, int kv_heads, int head_dim, const PagedKv& kv,
                        const int* sequence, const int* position, float* out);
 

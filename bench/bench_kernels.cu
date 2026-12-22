@@ -56,25 +56,44 @@ int run(const char* path) {
     rows += line;
   };
 
-  // The MLP up projection.
-  const int in = 1536, out = 8960, max_n = 512;
-  const std::size_t weights = std::size_t(in) * out;
-  const auto x = filled(std::size_t(max_n) * in, 0.5f);
-  DeviceBuffer<float> y(std::size_t(max_n) * out), peak(max_n);
-  DeviceBuffer<half> scaled(std::size_t(max_n) * in);
-  DeviceBuffer<half2> params(weights / 32);
-  DeviceBuffer<half> fp16(weights);
-  DeviceBuffer<std::uint32_t> codes(weights / 8);
+  // The three kinds of matrix in a layer: MLP up, MLP down, and keys or values.
+  // Tensor core kernels are timed in every shape that suits the row count.
+  struct Size { int out, in; };
+  const Size sizes[] = {{8960, 1536}, {1536, 8960}, {256, 1536}};
+  const int max_n = 512, widest = 8960;
+  const std::size_t most_weights = std::size_t(8960) * 1536;
+  const auto x = filled(std::size_t(max_n) * widest, 0.5f);
+  DeviceBuffer<float> y(std::size_t(max_n) * widest), peak(max_n);
+  DeviceBuffer<half> scaled(std::size_t(max_n) * widest), fp16(most_weights);
+  DeviceBuffer<half2> params(most_weights / 32);
+  DeviceBuffer<std::uint32_t> codes(most_weights / 8);
   CUDA_CHECK(cudaMemset(fp16.get(), 0, fp16.size() * 2));
   CUDA_CHECK(cudaMemset(params.get(), 0, params.size() * 4));
   CUDA_CHECK(cudaMemset(codes.get(), 0x88, codes.size() * 4));
   const cuda::TensorCoreScratch scratch{scaled.get(), peak.get()};
-  for (const int n : {1, 2, 4, 8, 16, 32, 64, 128, 256, 512}) {
-    const double flops = 2.0 * n * double(weights), b16 = weights * 2.0, b4 = weights * 5.0 / 8;
-    add("fp16", "8960x1536", n, measure([&] { cuda::linear(x.get(), n, in, fp16.get(), nullptr, out, y.get()); }), flops, b16);
-    add("fp16_tensor_core", "8960x1536", n, measure([&] { cuda::linear_tensor_core(x.get(), n, in, fp16.get(), nullptr, out, scratch, y.get()); }), flops, b16);
-    add("int4", "8960x1536", n, measure([&] { cuda::linear_int4(x.get(), n, in, codes.get(), params.get(), nullptr, out, y.get()); }), flops, b4);
-    add("int4_tensor_core", "8960x1536", n, measure([&] { cuda::linear_int4_tensor_core(x.get(), n, in, codes.get(), params.get(), nullptr, out, scratch, y.get()); }), flops, b4);
+  const int shape_rows[] = {16, 32, 64, 128, 128, 256};  // rows per block, see tensor_core.cu
+  for (const Size& size : sizes) {
+    const int out = size.out, in = size.in;
+    const double weights = double(in) * out;
+    char name[32];
+    std::snprintf(name, sizeof name, "%dx%d", out, in);
+    for (const int n : {1, 2, 4, 8, 16, 32, 64, 128, 512}) {
+      const double flops = 2 * n * weights, b16 = weights * 2, b4 = weights * 5 / 8;
+      if (n <= 16) {
+        add("fp16", name, n, measure([&] { cuda::linear(x.get(), n, in, fp16.get(), nullptr, out, y.get()); }), flops, b16);
+        for (const bool wide : {false, true})
+          add(wide ? "int4_wide" : "int4", name, n,
+              measure([&] { cuda::linear_int4(x.get(), n, in, codes.get(), params.get(), nullptr, out, y.get(), wide); }), flops, b4);
+      }
+      for (int shape = 0; shape < 6; ++shape) {
+        if (shape_rows[shape] > std::max(16, 2 * n) || shape_rows[shape] * 8 < n) continue;
+        char kernel[32];
+        std::snprintf(kernel, sizeof kernel, "fp16_tensor_core_%d", shape);
+        add(kernel, name, n, measure([&] { cuda::linear_tensor_core(x.get(), n, in, fp16.get(), nullptr, out, scratch, y.get(), shape); }), flops, b16);
+        std::snprintf(kernel, sizeof kernel, "int4_tensor_core_%d", shape);
+        add(kernel, name, n, measure([&] { cuda::linear_int4_tensor_core(x.get(), n, in, codes.get(), params.get(), nullptr, out, scratch, y.get(), shape); }), flops, b4);
+      }
+    }
   }
 
   // Attention with every row at the end of its own sequence, as in decoding.
@@ -90,15 +109,15 @@ int run(const char* path) {
   for (int i = 0; i < max_rows; ++i) s[i] = i;
   table.upload(t.data());
   sequence.upload(s.data());
-  for (const int length : {128, 512, 2048}) {
+  for (const int length : {128, 1024}) {
     position.upload(std::vector<int>(max_rows, length - 1).data());
-    for (const int n : {1, 16, 64}) {
+    for (const int n : {1, 4, 8, 16, 64}) {
       char shape[32];
       std::snprintf(shape, sizeof shape, "length %d", length);
       const double kv_values = double(n) * length * kv_heads * head_dim * 2;
-      add("attention", shape, n,
+      add("attention_per_head", shape, n,
           measure([&] {
-            cuda::attention(x.get(), n, heads, kv_heads, head_dim, {k.get(), v.get(), table.get(), blocks, block_size},
+            cuda::attention_per_head(x.get(), n, heads, kv_heads, head_dim, {k.get(), v.get(), table.get(), blocks, block_size},
                             sequence.get(), position.get(), y.get());
           }),
           double(n) * heads * length * head_dim * 4, kv_values * 2);

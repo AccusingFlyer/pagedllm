@@ -1,6 +1,7 @@
 // INT4-weight matrix multiply with FP32 activations. Same structure as
 // linear.cu: one warp computes one output column for up to kTile rows, loading
-// each weight once. Here a lane takes 8 weights (one 32-bit word) per step.
+// each weight once. Here a lane takes 8 or 16 weights (one or two 32-bit words)
+// per step.
 #include <stdexcept>
 
 #include "pagedllm/cuda_kernel.h"
@@ -15,7 +16,7 @@ constexpr int kOutputsPerBlock = kWarps * kOutputsPerWarp;
 constexpr int kThreads = kWarps * 32;
 
 
-template <int kTile>
+template <int kTile, int kWords>
 __global__ void linear_int4_kernel(const float* __restrict__ x, int n, int in, const unsigned* __restrict__ w,
                                    const half2* __restrict__ params, const float* __restrict__ bias,
                                    int out, float* __restrict__ y) {
@@ -32,18 +33,28 @@ __global__ void linear_int4_kernel(const float* __restrict__ x, int n, int in, c
     const half2* params_row = params + static_cast<std::size_t>(o) * (in / 32);
     float acc[kTile];
     for (int t = 0; t < kTile; ++t) acc[t] = 0;
-    for (int i = lane * 8; i < in; i += 256) {
-      const unsigned word = w_row[i / 8];
+    for (int i = lane * 8 * kWords; i < in; i += 256 * kWords) {
       const GroupLine line(params_row[i / 32]);
-      float c[8];
+      unsigned words[kWords];
+      if (kWords == 2) {
+        const uint2 pair = *reinterpret_cast<const uint2*>(w_row + i / 8);
+        words[0] = pair.x;
+        words[kWords - 1] = pair.y;
+      } else {
+        words[0] = w_row[i / 8];
+      }
 #pragma unroll
-      for (int j = 0; j < 8; ++j) c[j] = line.weight(word, j);
-      const float4 lo = make_float4(c[0], c[1], c[2], c[3]), hi = make_float4(c[4], c[5], c[6], c[7]);
+      for (int k = 0; k < kWords; ++k) {
+        float c[8];
 #pragma unroll
-      for (int t = 0; t < kTile; ++t) {
-        if (t < rows) {
-          const float4* b = reinterpret_cast<const float4*>(x_tile + static_cast<std::size_t>(t) * in + i);
-          acc[t] = add_dot(add_dot(acc[t], lo, b[0]), hi, b[1]);
+        for (int j = 0; j < 8; ++j) c[j] = line.weight(words[k], j);
+        const float4 lo = make_float4(c[0], c[1], c[2], c[3]), hi = make_float4(c[4], c[5], c[6], c[7]);
+#pragma unroll
+        for (int t = 0; t < kTile; ++t) {
+          if (t < rows) {
+            const float4* b = reinterpret_cast<const float4*>(x_tile + static_cast<std::size_t>(t) * in + i + k * 8);
+            acc[t] = add_dot(add_dot(acc[t], lo, b[0]), hi, b[1]);
+          }
         }
       }
     }
@@ -67,14 +78,16 @@ __global__ void embed_int4_kernel(const int* tokens, const unsigned* w, const ha
 }  // namespace
 
 void linear_int4(const float* x, int n, int in, const std::uint32_t* w, const half2* params,
-                 const float* bias, int out, float* y) {
+                 const float* bias, int out, float* y, bool wide) {
   if (in % 32) throw std::invalid_argument("linear_int4: input size must be a multiple of 32");
   if (n == 0) return;
   const unsigned columns = div_up(out, kOutputsPerBlock);
   if (n == 1) {
-    LAUNCH(columns, kThreads, linear_int4_kernel<1>, x, n, in, w, params, bias, out, y);
+    const auto kernel = wide ? linear_int4_kernel<1, 2> : linear_int4_kernel<1, 1>;
+    LAUNCH(columns, kThreads, kernel, x, n, in, w, params, bias, out, y);
   } else {
-    LAUNCH(dim3(columns, div_up(n, 8)), kThreads, linear_int4_kernel<8>, x, n, in, w, params, bias, out, y);
+    const auto kernel = wide ? linear_int4_kernel<8, 2> : linear_int4_kernel<8, 1>;
+    LAUNCH(dim3(columns, div_up(n, 8)), kThreads, kernel, x, n, in, w, params, bias, out, y);
   }
 }
 

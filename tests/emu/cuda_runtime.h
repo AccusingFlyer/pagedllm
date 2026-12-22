@@ -29,6 +29,7 @@
 #define __align__(n) __attribute__((aligned(n)))
 
 struct uint2 { unsigned x, y; };
+struct alignas(16) uint4 { unsigned x, y, z, w; };
 struct alignas(16) float4 { float x, y, z, w; };
 struct dim3 {
   unsigned x, y, z;
