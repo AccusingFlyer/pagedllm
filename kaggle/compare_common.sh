@@ -90,7 +90,7 @@ compare_llama() {
   if step build_llama 5400 bash -c build_llama && step download_gguf 300 bash -c download_gguf; then
     for f in fp16 q4_0; do
       serve "llama_$f" "llama.cpp_$f" "llama-cpp-python $LLAMA_PY_VERSION bundled source" "$f" "$name" 300 /tmp/llama/build/bin/llama-server \
-        -m "$MODELS/qwen2.5-1.5b-instruct-$f.gguf" --port "$PORT" -ngl 99 -np 64 -c 16384 -b 2048 -ub 512 --no-cache-prompt -cram 0
+        -m "$MODELS/qwen2.5-1.5b-instruct-$f.gguf" --port "$PORT" -ngl 99 -np 64 -c 20480 -b 2048 -ub 512 --no-cache-prompt -cram 0
     done
   fi
 }
