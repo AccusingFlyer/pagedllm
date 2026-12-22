@@ -9,7 +9,7 @@
 //
 // bench_engine --model DIR [--precision fp16] [--tensor-core-rows N]
 //   [--concurrency 1,4,16] [--prompt 128] [--output 128] [--runs 5]
-//   [--bandwidth GB/S] [--profile] [--grouped-attention] [--out FILE]
+//   [--bandwidth GB/S] [--profile] [--out FILE]
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -30,7 +30,7 @@ struct Args {
   std::vector<int> concurrency{1, 4, 16};
   int prompt = 128, output = 128, runs = 5, tensor_core_rows = 0, max_rows = 512;
   double bandwidth = 0;
-  bool profile = false, grouped_attention = false;
+  bool profile = false;
 };
 
 static Args parse(int argc, char** argv) {
@@ -39,10 +39,6 @@ static Args parse(int argc, char** argv) {
     const std::string k = argv[i];
     if (k == "--profile") {
       a.profile = true;
-      continue;
-    }
-    if (k == "--grouped-attention") {
-      a.grouped_attention = true;
       continue;
     }
     if (++i >= argc) throw std::invalid_argument("missing value for " + k);
@@ -114,7 +110,7 @@ static int benchmark(const Args& a) {
   o.block_size = 16;
   o.num_blocks = most * ((o.max_length + o.block_size - 1) / o.block_size + 1);
   const auto t0 = Clock::now();
-  Engine engine(a.model, o, parse_precision(a.precision), a.tensor_core_rows, a.grouped_attention);
+  Engine engine(a.model, o, parse_precision(a.precision), a.tensor_core_rows);
   const double load_s = std::chrono::duration<double>(Clock::now() - t0).count();
   CudaModel& model = engine.model();
   const double weight_gb = double(model.weight_bytes()) / 1e9;
@@ -176,11 +172,11 @@ static int benchmark(const Args& a) {
     std::FILE* f = bench::open_output(a.out);
     std::fprintf(f,
                  "{\n  \"benchmark\": \"engine\",\n  \"commit\": \"%s\",\n  \"gpu\": \"%s\",\n  \"driver\": \"%s\",\n"
-                 "  \"model\": \"%s\",\n  \"precision\": \"%s\",\n  \"calibrated\": %s,\n  \"tensor_core_rows\": %d,\n  \"grouped_attention\": %s,\n  \"prompt_tokens\": %d,\n"
+                 "  \"model\": \"%s\",\n  \"precision\": \"%s\",\n  \"calibrated\": %s,\n  \"tensor_core_rows\": %d,\n  \"prompt_tokens\": %d,\n"
                  "  \"output_tokens\": %d,\n  \"max_rows_per_step\": %d,\n  \"runs\": %d,\n  \"weight_gb\": %.4f,\n"
                  "  \"kv_pool_gb\": %.4f,\n  \"gpu_memory_gb\": %.4f,\n  \"bandwidth_gb_per_s\": %.3f,\n  \"results\": [\n%s\n  ]\n}\n",
                  bench::env("PAGEDLLM_COMMIT").c_str(), model.device_name().c_str(), bench::env("PAGEDLLM_DRIVER").c_str(),
-                 a.model_name.c_str(), a.precision.c_str(), model.calibrated() ? "true" : "false", a.tensor_core_rows, a.grouped_attention ? "true" : "false", a.prompt, a.output, o.max_rows, a.runs, weight_gb,
+                 a.model_name.c_str(), a.precision.c_str(), model.calibrated() ? "true" : "false", a.tensor_core_rows, a.prompt, a.output, o.max_rows, a.runs, weight_gb,
                  double(model.kv_bytes()) / 1e9, peak_gb, a.bandwidth, rows.c_str());
     std::fclose(f);
   }

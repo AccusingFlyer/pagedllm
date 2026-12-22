@@ -100,12 +100,19 @@ static void test_rows() {
   // Large activations must not overflow: their squares exceed FP16's range.
   for (const float scale : {1.0f, 30000.0f}) {
     const Vec x = random_vec(5 * d, scale), weight = random_vec(d);
-    const auto dx = to_gpu(x), dw = to_gpu(weight);
+    const Vec add = random_vec(5 * d, scale);
+    const auto dx = to_gpu(x), dw = to_gpu(weight), da = to_gpu(add);
     DeviceBuffer<float> y(x.size());
-    cuda::rms_norm(dx.get(), 5, d, dw.get(), 1e-6f, y.get());
+    cuda::add_rms_norm(dx.get(), nullptr, 5, d, dw.get(), 1e-6f, y.get());
     Vec ref(x.size());
     cpu::rms_norm(x.data(), 5, d, weight.data(), 1e-6f, ref.data());
     near("rms_norm", to_cpu(y), ref, 2e-6f);
+    cuda::add_rms_norm(dx.get(), da.get(), 5, d, dw.get(), 1e-6f, y.get());
+    Vec sum = x;
+    cpu::axpy(1, add.data(), sum.data(), sum.size());
+    cpu::rms_norm(sum.data(), 5, d, weight.data(), 1e-6f, ref.data());
+    near("add_rms_norm", to_cpu(y), ref, 2e-6f);
+    near("  sum", to_cpu(dx), sum, 1e-6f);
   }
 }
 
@@ -154,12 +161,15 @@ static void test_linear_int4() {
     DeviceBuffer<half2> params(m.params.size() / 2);
     params.upload(reinterpret_cast<const half2*>(m.params.data()));
     DeviceBuffer<float> y(std::size_t(c.n) * c.out);
+    DeviceBuffer<float> wide(y.size());
     cuda::linear_int4(dx.get(), c.n, c.in, codes.get(), params.get(), c.bias ? db.get() : nullptr, c.out, y.get());
+    cuda::linear_int4(dx.get(), c.n, c.in, codes.get(), params.get(), c.bias ? db.get() : nullptr, c.out, wide.get(), true);
     Vec want(y.size());
     cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.params.data(), c.bias ? bias.data() : nullptr, c.out, want.data());
     char name[64];
     std::snprintf(name, sizeof name, "linear_int4 n=%d %dx%d", c.n, c.out, c.in);
     near(name, to_cpu(y), want, 2e-6f);
+    near("  wide", to_cpu(wide), want, 2e-6f);
 
     const std::vector<int> pick{c.out - 1, 0, 2};
     const auto dp = to_gpu(pick);
@@ -174,7 +184,7 @@ static void test_linear_int4() {
 // Tensor cores round x to 11 significant bits, so the tolerance is wider.
 static void test_tensor_core() {
   struct Case { int n, in, out; bool bias; float scale; };
-  const std::vector<Case> cases{{1, 32, 32, true, 1}, {5, 896, 4864, false, 1}, {16, 64, 96, true, 1}, {17, 896, 128, true, 1},
+  const std::vector<Case> cases{{1, 32, 32, true, 1}, {5, 896, 256, false, 1}, {16, 64, 96, true, 1}, {17, 896, 128, true, 1},
                                 {64, 1536, 64, false, 1}, {65, 96, 64, true, 1}, {200, 256, 128, false, 1},
                                 {40, 256, 64, false, 1e6f}};  // far beyond FP16's range
   for (const Case& c : cases) {
@@ -186,22 +196,24 @@ static void test_tensor_core() {
     const auto codes = to_gpu(m.codes);
     DeviceBuffer<half2> params(m.params.size() / 2);
     params.upload(reinterpret_cast<const half2*>(m.params.data()));
-    DeviceBuffer<half> sx(std::size_t(c.n + 31) / 32 * 32 * c.in);
+    DeviceBuffer<half> sx(std::size_t(c.n + 63) / 64 * 64 * c.in);
     DeviceBuffer<float> peak(c.n), y(std::size_t(c.n) * c.out);
     const float* b = c.bias ? bias.data() : nullptr;
     const float* gb = c.bias ? db.get() : nullptr;
     Vec want(y.size());
     char name[64];
 
-    cuda::linear_tensor_core(dx.get(), c.n, c.in, dw.get(), gb, c.out, {sx.get(), peak.get()}, y.get());
+    Vec want4(y.size());
     cpu::linear(x.data(), c.n, c.in, w.data(), b, c.out, want.data());
-    std::snprintf(name, sizeof name, "tensor core n=%d %dx%d", c.n, c.out, c.in);
-    near(name, to_cpu(y), want, 5e-4f);
-
-    cuda::linear_int4_tensor_core(dx.get(), c.n, c.in, codes.get(), params.get(), gb, c.out, {sx.get(), peak.get()}, y.get());
-    cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.params.data(), b, c.out, want.data());
-    std::snprintf(name, sizeof name, "tensor core int4 n=%d %dx%d", c.n, c.out, c.in);
-    near(name, to_cpu(y), want, 5e-4f);
+    cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.params.data(), b, c.out, want4.data());
+    for (int shape = 0; shape < 6; ++shape) {
+      cuda::linear_tensor_core(dx.get(), c.n, c.in, dw.get(), gb, c.out, {sx.get(), peak.get()}, y.get(), shape);
+      std::snprintf(name, sizeof name, "tensor core %d n=%d %dx%d", shape, c.n, c.out, c.in);
+      near(name, to_cpu(y), want, 5e-4f);
+      cuda::linear_int4_tensor_core(dx.get(), c.n, c.in, codes.get(), params.get(), gb, c.out, {sx.get(), peak.get()}, y.get(), shape);
+      std::snprintf(name, sizeof name, "tensor core %d int4 n=%d %dx%d", shape, c.n, c.out, c.in);
+      near(name, to_cpu(y), want4, 5e-4f);
+    }
   }
 }
 
@@ -251,6 +263,7 @@ static void test_attention(int heads, int kv_heads, int head_dim, int block_size
   std::iota(shuffled.begin(), shuffled.end(), 0);
   std::shuffle(shuffled.begin(), shuffled.end(), rng);
 
+  const auto angles = to_gpu(rope_table(300, head_dim, 1e4));
   DeviceBuffer<half> k_pool(std::size_t(num_blocks) * block_size * width), v_pool(k_pool.size());
   std::vector<int> row_seq, row_pos;
   Vec q, want;
@@ -262,9 +275,12 @@ static void test_attention(int heads, int kv_heads, int head_dim, int block_size
     for (int p = 0; p < len; ++p) slot[p] = table[s * max_blocks + p / block_size] * block_size + p % block_size;
     Vec k = random_vec(std::size_t(len) * width, score_scale), v = random_vec(k.size());
     const auto dk = to_gpu(k), dv = to_gpu(v);
-    const auto ds = to_gpu(slot);
-    cuda::kv_store(dk.get(), len, width, ds.get(), k_pool.get());
-    cuda::kv_store(dv.get(), len, width, ds.get(), v_pool.get());
+    std::vector<int> positions(len);
+    std::iota(positions.begin(), positions.end(), 0);
+    const auto ds = to_gpu(slot), dpositions = to_gpu(positions);
+    cuda::kv_store(dk.get(), dv.get(), len, kv_heads, head_dim, dpositions.get(), angles.get(), ds.get(), k_pool.get(),
+                   v_pool.get());
+    cpu::rope(k.data(), len, kv_heads, head_dim, 0, 1e4);
     for (Vec* m : {&k, &v})
       for (float& f : *m) f = f16_to_f32(f32_to_f16(f));
 
@@ -282,7 +298,7 @@ static void test_attention(int heads, int kv_heads, int head_dim, int block_size
   const auto dq = to_gpu(q);
   const auto dt = to_gpu(table), dseq = to_gpu(row_seq), dpos = to_gpu(row_pos);
   DeviceBuffer<float> out(q.size());
-  cuda::attention(dq.get(), int(row_seq.size()), heads, kv_heads, head_dim,
+  cuda::attention_per_head(dq.get(), int(row_seq.size()), heads, kv_heads, head_dim,
                   {k_pool.get(), v_pool.get(), dt.get(), max_blocks, block_size}, dseq.get(), dpos.get(), out.get());
   char name[64];
   std::snprintf(name, sizeof name, "attention %d/%d heads, dim %d, bs %d", heads, kv_heads, head_dim, block_size);

@@ -4,6 +4,7 @@ project(pagedllm LANGUAGES CXX)
 option(PAGEDLLM_CUDA "Build the CUDA backend" OFF)
 option(PAGEDLLM_EMULATE "Run the CUDA kernels on the CPU through tests/emu, for testing without a GPU" OFF)
 option(PAGEDLLM_SERVER "Build the HTTP server (downloads cpp-httplib)" OFF)
+option(PAGEDLLM_NATIVE "Compile CPU code for this machine's processor" ON)
 option(PAGEDLLM_ASAN "Build with AddressSanitizer" OFF)
 if(PAGEDLLM_CUDA AND PAGEDLLM_EMULATE)
   message(FATAL_ERROR "Choose one of PAGEDLLM_CUDA and PAGEDLLM_EMULATE")
@@ -29,6 +30,9 @@ add_library(pagedllm_cpu src/block_manager.cpp src/config.cpp src/cpu_model.cpp 
 target_include_directories(pagedllm_cpu PUBLIC include)
 # No code here reads floating point exception flags; saying so lets GCC use SIMD for clamps.
 target_compile_options(pagedllm_cpu PRIVATE -Wall -Wextra -fno-trapping-math)
+if(PAGEDLLM_NATIVE)
+  target_compile_options(pagedllm_cpu PRIVATE -march=native)
+endif()
 find_package(OpenMP COMPONENTS CXX)  # optional: spreads the CPU math over all cores
 if(OpenMP_CXX_FOUND)
   target_link_libraries(pagedllm_cpu PRIVATE OpenMP::OpenMP_CXX)

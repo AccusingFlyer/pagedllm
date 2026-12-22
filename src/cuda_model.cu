@@ -155,7 +155,7 @@ struct CudaModel::Impl {
 
   // Scratch space, [max_rows, ...] unless noted.
   DeviceBuffer<float> x, h, q, k, v, att, out, gate, up;
-  DeviceBuffer<half> scaled;  // tensor core input, rows rounded up to 32
+  DeviceBuffer<half> scaled;  // tensor core input, rows rounded up to 64
   DeviceBuffer<float> peak;
   DeviceBuffer<float> logits;  // [max_sequences, vocab]
   DeviceBuffer<int> sampled;   // [max_sequences]
@@ -183,7 +183,7 @@ struct CudaModel::Impl {
         x(rows() * d), h(rows() * d), q(rows() * d),
         k(rows() * kv_heads * head_dim), v(rows() * kv_heads * head_dim),
         att(rows() * d), out(rows() * d), gate(rows() * ff), up(rows() * ff),
-        scaled(opt.tensor_core_rows > 0 ? (rows() + 31) / 32 * 32 * std::max(d, ff) : 0), peak(rows()),
+        scaled(opt.tensor_core_rows > 0 ? (rows() + 63) / 64 * 64 * std::max(d, ff) : 0), peak(rows()),
         logits(static_cast<std::size_t>(opt.max_sequences) * vocab),
         sampled(opt.max_sequences),
         tokens(rows()), sequence(rows()), position(rows()), kv_slot(rows()),
@@ -335,32 +335,26 @@ struct CudaModel::Impl {
       const Layer& l = layers[i];
       const cuda::PagedKv kv{k_pool[i].get(), v_pool[i].get(), table, max_blocks, opt.block_size};
 
-      op("norm", [&] { cuda::rms_norm(x.get(), n, d, l.input_norm.get(), eps, h.get()); });
+      op("norm", [&] { cuda::add_rms_norm(x.get(), i ? out.get() : nullptr, n, d, l.input_norm.get(), eps, h.get()); });
       matmul("linear_attn", l.q, h.get(), n, l.q_bias.get(), q.get());
       matmul("linear_attn", l.k, h.get(), n, l.k_bias.get(), k.get());
       matmul("linear_attn", l.v, h.get(), n, l.v_bias.get(), v.get());
-      op("rope", [&] {
-        cuda::rope(q.get(), n, heads, head_dim, pos, rope_table.get());
-        cuda::rope(k.get(), n, kv_heads, head_dim, pos, rope_table.get());
-      });
+      op("rope", [&] { cuda::rope(q.get(), n, heads, head_dim, pos, rope_table.get()); });
       op("kv_store", [&] {
-        cuda::kv_store(k.get(), n, kv_heads * head_dim, slot, k_pool[i].get());
-        cuda::kv_store(v.get(), n, kv_heads * head_dim, slot, v_pool[i].get());
+        cuda::kv_store(k.get(), v.get(), n, kv_heads, head_dim, pos, rope_table.get(), slot, k_pool[i].get(),
+                       v_pool[i].get());
       });
-      op("attention", [&] {
-        const auto attend = opt.grouped_attention ? cuda::attention_grouped : cuda::attention;
-        attend(q.get(), n, heads, kv_heads, head_dim, kv, seq, pos, att.get());
-      });
+      op("attention", [&] { cuda::attention(q.get(), n, heads, kv_heads, head_dim, kv, seq, pos, att.get()); });
       matmul("linear_attn", l.o, att.get(), n, nullptr, out.get());
-      op("add", [&] { cuda::axpy(1.0f, out.get(), x.get(), size); });
 
-      op("norm", [&] { cuda::rms_norm(x.get(), n, d, l.post_norm.get(), eps, h.get()); });
+      op("norm", [&] { cuda::add_rms_norm(x.get(), out.get(), n, d, l.post_norm.get(), eps, h.get()); });
       matmul("linear_mlp", l.gate, h.get(), n, nullptr, gate.get());
       matmul("linear_mlp", l.up, h.get(), n, nullptr, up.get());
       op("swiglu", [&] { cuda::swiglu(gate.get(), up.get(), static_cast<std::size_t>(n) * ff, gate.get()); });
       matmul("linear_mlp", l.down, gate.get(), n, nullptr, out.get());
-      op("add", [&] { cuda::axpy(1.0f, out.get(), x.get(), size); });
+      // The next layer's first norm adds this output to x.
     }
+    op("add", [&] { cuda::axpy(1.0f, out.get(), x.get(), size); });
   }
 
   // Runs a step and computes its logits a buffer at a time.
@@ -389,7 +383,7 @@ struct CudaModel::Impl {
   void output_layer(const int* rows, int first, int count) {
     op("norm", [&] {
       cuda::gather_rows(x.get(), rows + first, count, d, out.get());
-      cuda::rms_norm(out.get(), count, d, final_norm[0].get(), config.rms_norm_eps, h.get());
+      cuda::add_rms_norm(out.get(), nullptr, count, d, final_norm[0].get(), config.rms_norm_eps, h.get());
     });
     matmul("linear_output", lm_head.empty() ? embedding[0] : lm_head[0], h.get(), count, nullptr, logits.get());
   }

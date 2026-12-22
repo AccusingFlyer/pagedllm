@@ -13,9 +13,9 @@ namespace pagedllm {
 class Engine {
  public:
   Engine(const std::string& model_dir, const SchedulerOptions& o, Precision precision = Precision::FP16,
-         int tensor_core_rows = 0, bool grouped_attention = false)
+         int tensor_core_rows = 0)
       : model_(model_dir, {o.max_sequences, o.max_rows, o.max_length, o.block_size, o.num_blocks, precision,
-                           tensor_core_rows, grouped_attention}),
+                           tensor_core_rows}),
         scheduler_(o) {}
 
   // Throws std::invalid_argument if the request could never run. Thread safe.

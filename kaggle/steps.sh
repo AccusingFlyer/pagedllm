@@ -22,28 +22,18 @@ if [ -n "${bw:-}" ] && step download 300 bash -c download; then
   engine() {  # engine NAME MODEL PRECISION TENSOR_CORE_ROWS [EXTRA OPTIONS]
     local name="$1" model="$2" precision="$3" rows="$4"; shift 4
     step "engine_$name" 300 "$BUILD/bench_engine" --model "$model" --precision "$precision" --tensor-core-rows "$rows" \
-      --concurrency 1,8,32 --prompt 64 --output 64 --runs 3 --bandwidth "$bw" --profile --out "$RES/engine_$name.json" "$@"
+      --prompt 64 --output 64 --runs 3 --bandwidth "$bw" --profile --out "$RES/engine_$name.json" "$@"
   }
-  engine 1.5b_fp16 "$LARGE" fp16 0
-  engine 1.5b_fp16_tc "$LARGE" fp16 8
-  engine 1.5b_fp16_tc_grouped "$LARGE" fp16 8 --grouped-attention
-  engine 1.5b_int4 "$LARGE" int4 0
-  engine 1.5b_int4all_tc "$LARGE" int4-all 8 --grouped-attention
+  # Same settings as results/2026-12-22-t4-first-engine-run, for before and after.
+  engine 1.5b_fp16 "$LARGE" fp16 8 --concurrency 1,8,32
+  engine 1.5b_int4all "$LARGE" int4-all 4 --concurrency 1,8,32
+  # Smaller steps: do they shorten the pauses that prompts cause?
+  engine 1.5b_fp16_rows128 "$LARGE" fp16 8 --concurrency 32 --max-rows 128
+fi
 
-  ppl() {  # ppl NAME MODEL PRECISION
-    step "ppl_$1" 180 "$BUILD/eval_perplexity" "$2" /tmp/test.safetensors "$3" 64 "$RES/ppl_$1.json" 8
-  }
-  rm -f "$SMALL/importance.safetensors" "$LARGE/importance.safetensors"
-  if step make_tokens 240 bash -c 'for s in test train; do python3 "$REPO/tools/make_tokens.py" "$SMALL" /tmp/$s.safetensors $s || exit 1; done'; then
-    ppl 0.5b_fp16 "$SMALL" fp16
-    ppl 1.5b_fp16 "$LARGE" fp16
-    ppl 0.5b_int4_uncalibrated "$SMALL" int4
-    ppl 1.5b_int4_uncalibrated "$LARGE" int4
-    for size in 0.5b 1.5b; do
-      [ "$size" = 0.5b ] && dir="$SMALL" || dir="$LARGE"
-      step "calibrate_$size" 180 "$BUILD/pagedllm_calibrate" "$dir" /tmp/train.safetensors 64 || continue
-      ppl "${size}_int4" "$dir" int4
-      ppl "${size}_int4-all" "$dir" int4-all
-    done
-  fi
+# Rehearse the comparison with vLLM. Its numbers do not depend on our kernels.
+if [ -n "${bw:-}" ]; then
+  source "$REPO/kaggle/compare_common.sh"
+  compare_pagedllm
+  compare_vllm
 fi
