@@ -1,0 +1,150 @@
+{
+  "commit": "0a07b74fc9e69e3b5179b9523c80d781d146c968",
+  "started_utc": "2026-12-22T19:43:51Z",
+  "finished_utc": "2026-12-22T21:48:31Z",
+  "gpus": [
+    "Tesla T4"
+  ],
+  "driver": "580.82.07",
+  "all_passed": true,
+  "steps": [
+    {
+      "step": "check_gpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "0"
+    },
+    {
+      "step": "tools",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "1"
+    },
+    {
+      "step": "build",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "71"
+    },
+    {
+      "step": "test_cpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "2"
+    },
+    {
+      "step": "test_gpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "4"
+    },
+    {
+      "step": "bench_bandwidth",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "1"
+    },
+    {
+      "step": "bench_kernels",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "33"
+    },
+    {
+      "step": "download",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "71"
+    },
+    {
+      "step": "tokenizer",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "10"
+    },
+    {
+      "step": "make_reference",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "79"
+    },
+    {
+      "step": "reference_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "9"
+    },
+    {
+      "step": "reference_tuned",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "8"
+    },
+    {
+      "step": "engine_1.5b_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "77"
+    },
+    {
+      "step": "engine_1.5b_int4all",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "143"
+    },
+    {
+      "step": "pagedllm_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "314"
+    },
+    {
+      "step": "calibrate",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "178"
+    },
+    {
+      "step": "pagedllm_int4",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "364"
+    },
+    {
+      "step": "install_vllm",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "111"
+    },
+    {
+      "step": "vllm_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "360"
+    },
+    {
+      "step": "build_llama",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "4869"
+    },
+    {
+      "step": "download_gguf",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "109"
+    },
+    {
+      "step": "llama_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "366"
+    },
+    {
+      "step": "llama_q4_0",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "299"
+    }
+  ]
+}

@@ -39,7 +39,7 @@ if [ -n "${bw:-}" ]; then
   source "$REPO/kaggle/compare_common.sh"
   compare_pagedllm
   compare_vllm
-  if [ -d /kaggle/input ]; then  # on Kaggle: one run does it all
+  if [ -n "${KAGGLE_KERNEL_RUN_TYPE:-}" ]; then  # on Kaggle: one run does it all
     BUDGET_S=16000
     compare_llama
   fi

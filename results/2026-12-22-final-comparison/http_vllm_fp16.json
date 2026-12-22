@@ -1,0 +1,87 @@
+{
+  "benchmark": "http",
+  "server": "vllm_fp16",
+  "server_version": "0.35.0",
+  "precision": "fp16",
+  "commit": "0a07b74fc9e69e3b5179b9523c80d781d146c968",
+  "driver": "580.82.07",
+  "model": "Qwen2.5-1.5B-Instruct",
+  "prompt_tokens": 128,
+  "output_tokens": 128,
+  "runs": 5,
+  "gpu_memory_mib": 12559,
+  "results": [
+    {
+      "concurrency": 1,
+      "requests_per_run": 4,
+      "output_tokens_per_s": {
+        "median": 60.796010140244206,
+        "min": 53.28846897752621,
+        "max": 65.53445683445611
+      },
+      "ttft_ms": {
+        "p50": 39.252621000287036,
+        "p99": 42.207799800116845
+      },
+      "itl_ms": {
+        "p50": 16.395689499859145,
+        "p99": 20.220890079854144
+      },
+      "pieces_per_token": 1.0
+    },
+    {
+      "concurrency": 8,
+      "requests_per_run": 16,
+      "output_tokens_per_s": {
+        "median": 432.4103226243335,
+        "min": 425.915776000044,
+        "max": 437.04374381695175
+      },
+      "ttft_ms": {
+        "p50": 197.77773250007158,
+        "p99": 208.61613458008833
+      },
+      "itl_ms": {
+        "p50": 17.06242449995443,
+        "p99": 20.234840199896098
+      },
+      "pieces_per_token": 1.0
+    },
+    {
+      "concurrency": 32,
+      "requests_per_run": 64,
+      "output_tokens_per_s": {
+        "median": 959.9194700683627,
+        "min": 936.90927477797,
+        "max": 975.6275022050493
+      },
+      "ttft_ms": {
+        "p50": 582.399088000102,
+        "p99": 838.3102204400984
+      },
+      "itl_ms": {
+        "p50": 27.32036399993376,
+        "p99": 37.19327353978831
+      },
+      "pieces_per_token": 0.9999755859375
+    },
+    {
+      "concurrency": 64,
+      "requests_per_run": 128,
+      "output_tokens_per_s": {
+        "median": 1378.0190763120092,
+        "min": 1360.1855870887102,
+        "max": 1419.00185872297
+      },
+      "ttft_ms": {
+        "p50": 956.1132700000599,
+        "p99": 1710.4205380699022
+      },
+      "itl_ms": {
+        "p50": 34.39040200009913,
+        "p99": 347.8239668598326
+      },
+      "pieces_per_token": 0.99993896484375
+    }
+  ]
+}
