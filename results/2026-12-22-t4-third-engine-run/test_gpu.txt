@@ -1,0 +1,248 @@
+Internal ctest changing into directory: /tmp/tmp.wVpMtLzrCf/build
+UpdateCTestConfiguration  from :/tmp/tmp.wVpMtLzrCf/build/DartConfiguration.tcl
+UpdateCTestConfiguration  from :/tmp/tmp.wVpMtLzrCf/build/DartConfiguration.tcl
+Test project /tmp/tmp.wVpMtLzrCf/build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 7
+    Start  7: server
+
+7: Test command: /usr/local/bin/python "/tmp/pagedllm/tests/test_server.py" "/tmp/tmp.wVpMtLzrCf/build/pagedllm_server" "/tmp/pagedllm/tests/data/tiny_qwen2/tied"
+7: Working Directory: /tmp/tmp.wVpMtLzrCf/build
+7: Test timeout computed to be: 10000000
+7: server: all checks passed
+1/8 Test  #7: server ..............................   Passed    0.61 sec
+test 8
+    Start  8: cuda_ops
+
+8: Test command: /tmp/tmp.wVpMtLzrCf/build/test_cuda_ops
+8: Working Directory: /tmp/tmp.wVpMtLzrCf/build
+8: Test timeout computed to be: 10000000
+8: axpy                               max relative error 0
+8: swiglu                             max relative error 0
+8: axpy                               max relative error 0
+8: swiglu                             max relative error 6e-10
+8: axpy                               max relative error 0
+8: swiglu                             max relative error 2.8e-10
+8: axpy                               max relative error 0
+8: swiglu                             max relative error 1.9e-09
+8: axpy                               max relative error 0
+8: swiglu                             max relative error 1.5e-08
+8: embed                              max relative error 0
+8: gather_rows                        max relative error 0
+8: rms_norm                           max relative error 1.2e-07
+8: add_rms_norm                       max relative error 8.5e-08
+8:   sum                              max relative error 0
+8: rms_norm                           max relative error 0
+8: add_rms_norm                       max relative error 0
+8:   sum                              max relative error 0
+8: add_squares                        max relative error 1e-07
+8: linear n=1 5x48                    max relative error 3.7e-08
+8: linear n=1 4864x896                max relative error 2.9e-07
+8: linear n=2 33x128                  max relative error 2.4e-08
+8: linear n=7 64x132                  max relative error 1.3e-07
+8: linear n=8 128x896                 max relative error 6.4e-08
+8: linear n=9 31x256                  max relative error 9.5e-08
+8: linear n=37 70x1536                max relative error 6.4e-08
+8: linear_int4 n=1 5x32               max relative error 2.6e-09
+8:   factored                         max relative error 5.1e-09
+8: embed_int4                         max relative error 0
+8: linear_int4 n=1 4864x896           max relative error 2e-07
+8:   factored                         max relative error 4.2e-07
+8: embed_int4                         max relative error 0
+8: linear_int4 n=3 33x256             max relative error 8.6e-08
+8:   factored                         max relative error 8.6e-08
+8: embed_int4                         max relative error 0
+8: linear_int4 n=8 64x288             max relative error 1.5e-07
+8:   factored                         max relative error 1.5e-07
+8: embed_int4                         max relative error 0
+8: linear_int4 n=21 70x1536           max relative error 6.7e-08
+8:   factored                         max relative error 6.7e-08
+8: embed_int4                         max relative error 0
+8: tensor core 0 n=1 32x32            max relative error 5.4e-06
+8: tensor core 0 int4 n=1 32x32       max relative error 6.5e-06
+8: tensor core 1 n=1 32x32            max relative error 5.4e-06
+8: tensor core 1 int4 n=1 32x32       max relative error 6.5e-06
+8: tensor core 2 n=1 32x32            max relative error 5.4e-06
+8: tensor core 2 int4 n=1 32x32       max relative error 6.5e-06
+8: tensor core 3 n=1 32x32            max relative error 5.4e-06
+8: tensor core 3 int4 n=1 32x32       max relative error 6.5e-06
+8: tensor core 4 n=1 32x32            max relative error 5.4e-06
+8: tensor core 4 int4 n=1 32x32       max relative error 6.5e-06
+8: tensor core 5 n=1 32x32            max relative error 5.4e-06
+8: tensor core 5 int4 n=1 32x32       max relative error 6.5e-06
+8: tensor core 0 n=5 256x896          max relative error 0.0002
+8: tensor core 0 int4 n=5 256x896     max relative error 0.00026
+8: tensor core 1 n=5 256x896          max relative error 0.0002
+8: tensor core 1 int4 n=5 256x896     max relative error 0.00026
+8: tensor core 2 n=5 256x896          max relative error 0.0002
+8: tensor core 2 int4 n=5 256x896     max relative error 0.00026
+8: tensor core 3 n=5 256x896          max relative error 0.0002
+8: tensor core 3 int4 n=5 256x896     max relative error 0.00026
+8: tensor core 4 n=5 256x896          max relative error 0.0002
+8: tensor core 4 int4 n=5 256x896     max relative error 0.00026
+8: tensor core 5 n=5 256x896          max relative error 0.0002
+8: tensor core 5 int4 n=5 256x896     max relative error 0.00026
+8: tensor core 0 n=16 96x64           max relative error 9e-06
+8: tensor core 0 int4 n=16 96x64      max relative error 1e-05
+8: tensor core 1 n=16 96x64           max relative error 9e-06
+8: tensor core 1 int4 n=16 96x64      max relative error 1e-05
+8: tensor core 2 n=16 96x64           max relative error 9e-06
+8: tensor core 2 int4 n=16 96x64      max relative error 1e-05
+8: tensor core 3 n=16 96x64           max relative error 9e-06
+8: tensor core 3 int4 n=16 96x64      max relative error 1e-05
+8: tensor core 4 n=16 96x64           max relative error 9e-06
+8: tensor core 4 int4 n=16 96x64      max relative error 1e-05
+8: tensor core 5 n=16 96x64           max relative error 9e-06
+8: tensor core 5 int4 n=16 96x64      max relative error 1e-05
+8: tensor core 0 n=17 128x896         max relative error 3.3e-05
+8: tensor core 0 int4 n=17 128x896    max relative error 4.9e-05
+8: tensor core 1 n=17 128x896         max relative error 3.3e-05
+8: tensor core 1 int4 n=17 128x896    max relative error 4.9e-05
+8: tensor core 2 n=17 128x896         max relative error 3.3e-05
+8: tensor core 2 int4 n=17 128x896    max relative error 4.9e-05
+8: tensor core 3 n=17 128x896         max relative error 3.3e-05
+8: tensor core 3 int4 n=17 128x896    max relative error 4.9e-05
+8: tensor core 4 n=17 128x896         max relative error 3.3e-05
+8: tensor core 4 int4 n=17 128x896    max relative error 4.9e-05
+8: tensor core 5 n=17 128x896         max relative error 3.3e-05
+8: tensor core 5 int4 n=17 128x896    max relative error 4.9e-05
+8: tensor core 0 n=64 64x1536         max relative error 0.00022
+8: tensor core 0 int4 n=64 64x1536    max relative error 0.0003
+8: tensor core 1 n=64 64x1536         max relative error 0.00022
+8: tensor core 1 int4 n=64 64x1536    max relative error 0.0003
+8: tensor core 2 n=64 64x1536         max relative error 0.00022
+8: tensor core 2 int4 n=64 64x1536    max relative error 0.0003
+8: tensor core 3 n=64 64x1536         max relative error 0.00022
+8: tensor core 3 int4 n=64 64x1536    max relative error 0.0003
+8: tensor core 4 n=64 64x1536         max relative error 0.00022
+8: tensor core 4 int4 n=64 64x1536    max relative error 0.0003
+8: tensor core 5 n=64 64x1536         max relative error 0.00022
+8: tensor core 5 int4 n=64 64x1536    max relative error 0.0003
+8: tensor core 0 n=65 64x96           max relative error 1.3e-05
+8: tensor core 0 int4 n=65 64x96      max relative error 2.2e-05
+8: tensor core 1 n=65 64x96           max relative error 1.3e-05
+8: tensor core 1 int4 n=65 64x96      max relative error 2.2e-05
+8: tensor core 2 n=65 64x96           max relative error 1.3e-05
+8: tensor core 2 int4 n=65 64x96      max relative error 2.2e-05
+8: tensor core 3 n=65 64x96           max relative error 1.3e-05
+8: tensor core 3 int4 n=65 64x96      max relative error 2.2e-05
+8: tensor core 4 n=65 64x96           max relative error 1.3e-05
+8: tensor core 4 int4 n=65 64x96      max relative error 2.2e-05
+8: tensor core 5 n=65 64x96           max relative error 1.3e-05
+8: tensor core 5 int4 n=65 64x96      max relative error 2.2e-05
+8: tensor core 0 n=200 128x256        max relative error 0.0002
+8: tensor core 0 int4 n=200 128x256   max relative error 0.00026
+8: tensor core 1 n=200 128x256        max relative error 0.0002
+8: tensor core 1 int4 n=200 128x256   max relative error 0.00026
+8: tensor core 2 n=200 128x256        max relative error 0.0002
+8: tensor core 2 int4 n=200 128x256   max relative error 0.00026
+8: tensor core 3 n=200 128x256        max relative error 0.0002
+8: tensor core 3 int4 n=200 128x256   max relative error 0.00026
+8: tensor core 4 n=200 128x256        max relative error 0.0002
+8: tensor core 4 int4 n=200 128x256   max relative error 0.00026
+8: tensor core 5 n=200 128x256        max relative error 0.0002
+8: tensor core 5 int4 n=200 128x256   max relative error 0.00026
+8: tensor core 0 n=40 64x256          max relative error 0.00024
+8: tensor core 0 int4 n=40 64x256     max relative error 0.00023
+8: tensor core 1 n=40 64x256          max relative error 0.00024
+8: tensor core 1 int4 n=40 64x256     max relative error 0.00023
+8: tensor core 2 n=40 64x256          max relative error 0.00024
+8: tensor core 2 int4 n=40 64x256     max relative error 0.00023
+8: tensor core 3 n=40 64x256          max relative error 0.00024
+8: tensor core 3 int4 n=40 64x256     max relative error 0.00023
+8: tensor core 4 n=40 64x256          max relative error 0.00024
+8: tensor core 4 int4 n=40 64x256     max relative error 0.00023
+8: tensor core 5 n=40 64x256          max relative error 0.00024
+8: tensor core 5 int4 n=40 64x256     max relative error 0.00023
+8: negative_log_likelihood            max relative error 0
+8: rope                               max relative error 0
+8: attention 14/2 heads, dim 64, bs 16 max relative error 2.1e-07
+8:   grouped                          max relative error 2.1e-07
+8: attention 12/2 heads, dim 128, bs 16 max relative error 8.3e-07
+8:   grouped                          max relative error 8.3e-07
+8: attention 6/2 heads, dim 8, bs 5   max relative error 1.7e-07
+8:   grouped                          max relative error 1.7e-07
+8: attention 8/2 heads, dim 8, bs 3   max relative error 2.5e-07
+8:   grouped                          max relative error 2.5e-07
+8: attention 4/4 heads, dim 64, bs 32 max relative error 6.5e-06
+8:   grouped                          max relative error 6.5e-06
+8: cuda_ops: 304 checks, 0 failures
+2/8 Test  #8: cuda_ops ............................   Passed    1.31 sec
+test 9
+    Start  9: engine_fp16
+
+9: Test command: /tmp/tmp.wVpMtLzrCf/build/test_engine "/tmp/pagedllm/tests/data/tiny_qwen2/tied" "fp16"
+9: Working Directory: /tmp/tmp.wVpMtLzrCf/build
+9: Test timeout computed to be: 10000000
+9: 16 of 16 requests identical; 103 steps, 5 preemptions, 256 shared tokens
+9: engine: 18 checks, 0 failures
+3/8 Test  #9: engine_fp16 .........................   Passed    0.40 sec
+test 10
+    Start 10: engine_int4-all
+
+10: Test command: /tmp/tmp.wVpMtLzrCf/build/test_engine "/tmp/pagedllm/tests/data/tiny_qwen2/tied" "int4-all"
+10: Working Directory: /tmp/tmp.wVpMtLzrCf/build
+10: Test timeout computed to be: 10000000
+10: 16 of 16 requests identical; 103 steps, 5 preemptions, 256 shared tokens
+10: engine: 18 checks, 0 failures
+4/8 Test #10: engine_int4-all .....................   Passed    0.39 sec
+test 11
+    Start 11: cuda_reference_tied
+
+11: Test command: /tmp/tmp.wVpMtLzrCf/build/test_reference "cuda" "/tmp/pagedllm/tests/data/tiny_qwen2/tied" "/tmp/pagedllm/tests/data/tiny_qwen2/tied/reference.safetensors" "2e-2"
+11: Working Directory: /tmp/tmp.wVpMtLzrCf/build
+11: Test timeout computed to be: 10000000
+11: prompt 0: 1+32 tokens, max error 0.00848 (cached 0.00848), greedy match
+11: prompt 1: 7+32 tokens, max error 0.0046 (cached 0.0046), greedy match
+11: prompt 2: 20+32 tokens, max error 0.00382 (cached 0.00382), greedy match
+11: max error 0.00848, mean error 0.000625, smallest top-2 gap 0.0237
+11: reference: 10 checks, 0 failures
+5/8 Test #11: cuda_reference_tied .................   Passed    0.31 sec
+test 12
+    Start 12: cuda_tensor_core_reference_tied
+
+12: Test command: /tmp/tmp.wVpMtLzrCf/build/test_reference "cuda-tensor-core" "/tmp/pagedllm/tests/data/tiny_qwen2/tied" "/tmp/pagedllm/tests/data/tiny_qwen2/tied/reference.safetensors" "2e-2"
+12: Working Directory: /tmp/tmp.wVpMtLzrCf/build
+12: Test timeout computed to be: 10000000
+12: prompt 0: 1+32 tokens, max error 0.00962 (cached 0.00962), greedy match
+12: prompt 1: 7+32 tokens, max error 0.00705 (cached 0.00705), greedy match
+12: prompt 2: 20+32 tokens, max error 0.00888 (cached 0.00868), greedy match
+12: max error 0.00962, mean error 0.001, smallest top-2 gap 0.0237
+12: reference: 10 checks, 0 failures
+6/8 Test #12: cuda_tensor_core_reference_tied .....   Passed    0.28 sec
+test 13
+    Start 13: cuda_reference_untied
+
+13: Test command: /tmp/tmp.wVpMtLzrCf/build/test_reference "cuda" "/tmp/pagedllm/tests/data/tiny_qwen2/untied" "/tmp/pagedllm/tests/data/tiny_qwen2/untied/reference.safetensors" "2e-2"
+13: Working Directory: /tmp/tmp.wVpMtLzrCf/build
+13: Test timeout computed to be: 10000000
+13: prompt 0: 1+32 tokens, max error 0.00425 (cached 0.00425), greedy match
+13: prompt 1: 7+32 tokens, max error 0.00742 (cached 0.00742), greedy match
+13: prompt 2: 20+32 tokens, max error 0.00965 (cached 0.00965), greedy match
+13: max error 0.00965, mean error 0.000857, smallest top-2 gap 0.006
+13: reference: 10 checks, 0 failures
+7/8 Test #13: cuda_reference_untied ...............   Passed    0.27 sec
+test 14
+    Start 14: cuda_tensor_core_reference_untied
+
+14: Test command: /tmp/tmp.wVpMtLzrCf/build/test_reference "cuda-tensor-core" "/tmp/pagedllm/tests/data/tiny_qwen2/untied" "/tmp/pagedllm/tests/data/tiny_qwen2/untied/reference.safetensors" "2e-2"
+14: Working Directory: /tmp/tmp.wVpMtLzrCf/build
+14: Test timeout computed to be: 10000000
+14: prompt 0: 1+32 tokens, max error 0.00765 (cached 0.00765), greedy match
+14: prompt 1: 7+32 tokens, max error 0.0136 (cached 0.0132), greedy match
+14: prompt 2: 20+32 tokens, max error 0.0108 (cached 0.0114), greedy match
+14: max error 0.0136, mean error 0.00127, smallest top-2 gap 0.006
+14: reference: 10 checks, 0 failures
+8/8 Test #14: cuda_tensor_core_reference_untied ...   Passed    0.27 sec
+
+100% tests passed, 0 tests failed out of 8
+
+Label Time Summary:
+gpu    =   3.84 sec*proc (8 tests)
+
+Total Test time (real) =   3.84 sec
