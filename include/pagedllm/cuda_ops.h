@@ -31,6 +31,18 @@ void linear_int4(const float* x, int n, int in, const std::uint32_t* w, const ha
                  const float* bias, int out, float* y);
 void embed_int4(const int* tokens, int n, const std::uint32_t* w, const half* scale, int d, float* y);
 
+// The same two products on tensor cores, meant for many rows at once. The
+// result is slightly less accurate because x is rounded to FP16.
+struct TensorCoreScratch {
+  half* x;      // [n rounded up to a multiple of 32, in]
+  float* peak;  // [n]
+};
+bool tensor_core_shape_ok(int in, int out);  // both must be multiples of 32
+void linear_tensor_core(const float* x, int n, int in, const half* w, const float* bias, int out,
+                        const TensorCoreScratch& scratch, float* y);
+void linear_int4_tensor_core(const float* x, int n, int in, const std::uint32_t* w, const half* scale,
+                             const float* bias, int out, const TensorCoreScratch& scratch, float* y);
+
 void rms_norm(const float* x, int n, int d, const float* weight, float eps, float* y);
 
 void swiglu(const float* gate, const float* up, std::size_t n, float* h);

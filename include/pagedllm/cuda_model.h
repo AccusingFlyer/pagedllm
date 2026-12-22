@@ -27,6 +27,10 @@ struct CudaModelOptions {
   int block_size = 16;     // positions per KV block
   int num_blocks = 256;    // KV blocks in the pool, shared by all sequences
   Precision precision = Precision::FP16;
+  // Steps with at least this many rows multiply on tensor cores. 0 = never.
+  // Batched output can then differ slightly from single-request output,
+  // because the two use different kernels with different rounding.
+  int tensor_core_rows = 0;
 };
 
 // Qwen2 on the GPU with FP16 or INT4 weights and a paged FP16 KV cache. Deciding which
@@ -49,6 +53,9 @@ class CudaModel {
   int max_blocks() const;  // KV blocks needed by a sequence of max_length
   std::size_t weight_bytes() const;
   std::size_t kv_bytes() const;
+  std::size_t decode_bytes() const;         // weights read from memory to produce one token
+  std::size_t device_bytes_in_use() const;  // all GPU memory in use, by any process
+  std::string device_name() const;
 
   // Kernel timing. While on, step() waits for the GPU and is a little slower.
   void set_profiling(bool on);

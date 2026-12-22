@@ -1,5 +1,6 @@
 #include "pagedllm/cuda_model.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <stdexcept>
@@ -88,8 +89,14 @@ struct Matrix {
   }
   std::size_t bytes() const { return fp16.size() * 2 + codes.size() * 4 + scales.size() * 2; }
 
-  void multiply(const float* x, int n, const float* bias, float* y) const {
-    if (codes.size()) {
+  void multiply(const float* x, int n, const float* bias, float* y, const cuda::TensorCoreScratch* scratch) const {
+    if (scratch && cuda::tensor_core_shape_ok(in, out)) {
+      if (codes.size()) {
+        cuda::linear_int4_tensor_core(x, n, in, codes.get(), scales.get(), bias, out, *scratch, y);
+      } else {
+        cuda::linear_tensor_core(x, n, in, fp16.get(), bias, out, *scratch, y);
+      }
+    } else if (codes.size()) {
       cuda::linear_int4(x, n, in, codes.get(), scales.get(), bias, out, y);
     } else {
       cuda::linear(x, n, in, fp16.get(), bias, out, y);
@@ -144,6 +151,8 @@ struct CudaModel::Impl {
 
   // Scratch space, [max_rows, ...] unless noted.
   DeviceBuffer<float> x, h, q, k, v, att, out, gate, up;
+  DeviceBuffer<half> scaled;  // tensor core input, rows rounded up to 32
+  DeviceBuffer<float> peak;
   DeviceBuffer<float> logits;  // [max_sequences, vocab]
   DeviceBuffer<int> sampled;   // [max_sequences]
   StagedArray<int> tokens, sequence, position, kv_slot, block_table, output_rows;
@@ -168,6 +177,7 @@ struct CudaModel::Impl {
         x(rows() * d), h(rows() * d), q(rows() * d),
         k(rows() * kv_heads * head_dim), v(rows() * kv_heads * head_dim),
         att(rows() * d), out(rows() * d), gate(rows() * ff), up(rows() * ff),
+        scaled(opt.tensor_core_rows > 0 ? (rows() + 31) / 32 * 32 * std::max(d, ff) : 0), peak(rows()),
         logits(static_cast<std::size_t>(opt.max_sequences) * vocab),
         sampled(opt.max_sequences),
         tokens(rows()), sequence(rows()), position(rows()), kv_slot(rows()),
@@ -268,7 +278,9 @@ struct CudaModel::Impl {
   }
 
   void matmul(const char* name, const Matrix& m, const float* in, int n, const float* bias, float* y) {
-    op(name, [&] { m.multiply(in, n, bias, y); });
+    const cuda::TensorCoreScratch scratch{scaled.get(), peak.get()};
+    const bool tensor_cores = opt.tensor_core_rows > 0 && n >= opt.tensor_core_rows;
+    op(name, [&] { m.multiply(in, n, bias, y, tensor_cores ? &scratch : nullptr); });
   }
 
   std::vector<int> kv_slots(const StepInput& in) const {
@@ -415,6 +427,20 @@ std::size_t CudaModel::kv_bytes() const {
   std::size_t n = 0;
   for (const auto& pool : impl_->k_pool) n += 2 * pool.size() * sizeof(half);
   return n;
+}
+std::size_t CudaModel::decode_bytes() const {
+  // An untied embedding table is only used to look up one row.
+  return impl_->weight_bytes - (impl_->lm_head.empty() ? 0 : impl_->embedding[0].bytes());
+}
+std::size_t CudaModel::device_bytes_in_use() const {
+  std::size_t free = 0, total = 0;
+  CUDA_CHECK(cudaMemGetInfo(&free, &total));
+  return total - free;
+}
+std::string CudaModel::device_name() const {
+  cudaDeviceProp prop;
+  CUDA_CHECK(cudaGetDeviceProperties(&prop, 0));
+  return prop.name;
 }
 void CudaModel::set_profiling(bool on) {
   impl_->profiling = on;

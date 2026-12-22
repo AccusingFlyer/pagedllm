@@ -26,6 +26,7 @@
 #define __host__
 #define __forceinline__ inline
 #define __shared__ static thread_local
+#define __align__(n) __attribute__((aligned(n)))
 
 struct uint2 { unsigned x, y; };
 struct alignas(16) float4 { float x, y, z, w; };
@@ -102,6 +103,7 @@ T shuffle(T value, int source_lane) {
 #define threadIdx (emu::thread_index())
 
 inline void __syncthreads() { emu::wait(emu::tl.all, emu::tl.threads); }
+inline void __syncwarp() { emu::wait(emu::tl.warp[emu::tl.current / 32], emu::warp_size()); }
 template <typename T>
 T __shfl_xor_sync(unsigned, T v, int mask) { return emu::shuffle(v, (emu::tl.current % 32) ^ mask); }
 template <typename T>
@@ -138,6 +140,7 @@ inline cudaError_t cudaMemcpy(void* d, const void* s, std::size_t n, cudaMemcpyK
   return cudaSuccess;
 }
 inline cudaError_t cudaMemcpyAsync(void* d, const void* s, std::size_t n, cudaMemcpyKind k) { return cudaMemcpy(d, s, n, k); }
+inline cudaError_t cudaMemset(void* p, int v, std::size_t n) { std::memset(p, v, n); return cudaSuccess; }
 inline cudaError_t cudaDeviceSynchronize() { return cudaSuccess; }
 inline cudaError_t cudaMemGetInfo(std::size_t* free, std::size_t* total) { *free = *total = std::size_t(1) << 32; return cudaSuccess; }
 inline cudaError_t cudaEventCreate(cudaEvent_t* e) { *e = new std::chrono::steady_clock::time_point; return cudaSuccess; }

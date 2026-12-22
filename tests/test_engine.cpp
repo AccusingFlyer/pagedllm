@@ -1,4 +1,4 @@
-// test_engine MODEL_DIR
+// test_engine MODEL_DIR PRECISION
 // Batched output must equal the output of running each request alone, with
 // batching, chunked prompts, prefix sharing and preemption all active.
 #include <exception>
@@ -18,7 +18,7 @@ static std::map<std::uint64_t, std::vector<int>> run(Engine& e) {
   return out;
 }
 
-static int compare(const std::string& dir) {
+static int compare(const std::string& dir, Precision precision) {
   std::mt19937 rng(7);
   const auto pick = [&](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
 
@@ -29,7 +29,7 @@ static int compare(const std::string& dir) {
   alone.block_size = 16;
   alone.num_blocks = 8;
   alone.prefix_sharing = false;
-  Engine single(dir, alone);
+  Engine single(dir, alone, precision);
 
   SchedulerOptions together = alone;
   together.max_sequences = 8;
@@ -37,7 +37,7 @@ static int compare(const std::string& dir) {
   together.block_size = 4;
   together.num_blocks = 60;  // too few for eight long sequences, which forces preemption
   together.prefix_sharing = true;
-  Engine batched(dir, together);
+  Engine batched(dir, together, precision);
 
   const int vocab = static_cast<int>(single.model().config().vocab_size);
   std::vector<int> system(20);
@@ -70,10 +70,10 @@ static int compare(const std::string& dir) {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 2) return 2;
+  if (argc != 3) return 2;
   if (cuda_device_count() == 0) return test::no_gpu();
   try {
-    return compare(argv[1]);
+    return compare(argv[1], parse_precision(argv[2]));
   } catch (const std::exception& e) {
     std::fprintf(stderr, "FAIL exception: %s\n", e.what());
     return 1;

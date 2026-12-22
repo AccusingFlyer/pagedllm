@@ -158,6 +158,40 @@ static void test_linear_int4() {
   }
 }
 
+// Tensor cores round x to 11 significant bits, so the tolerance is wider.
+static void test_tensor_core() {
+  struct Case { int n, in, out; bool bias; float scale; };
+  const std::vector<Case> cases{{1, 32, 32, true, 1}, {5, 896, 4864, false, 1}, {16, 64, 96, true, 1}, {17, 896, 128, true, 1},
+                                {64, 1536, 64, false, 1}, {65, 96, 64, true, 1}, {200, 256, 128, false, 1},
+                                {40, 256, 64, false, 1e6f}};  // far beyond FP16's range
+  for (const Case& c : cases) {
+    const Vec x = random_vec(std::size_t(c.n) * c.in, c.scale), bias = random_vec(c.out, 10);
+    Vec w = random_vec(std::size_t(c.in) * c.out, 0.05f);
+    const Int4Matrix m = quantize_int4(w, c.out, c.in);
+    const auto dx = to_gpu(x), db = to_gpu(bias);
+    const auto dw = to_gpu_f16(w);
+    const auto codes = to_gpu(m.codes);
+    DeviceBuffer<half> scales(m.scales.size());
+    scales.upload(reinterpret_cast<const half*>(m.scales.data()));
+    DeviceBuffer<half> sx(std::size_t(c.n + 31) / 32 * 32 * c.in);
+    DeviceBuffer<float> peak(c.n), y(std::size_t(c.n) * c.out);
+    const float* b = c.bias ? bias.data() : nullptr;
+    const float* gb = c.bias ? db.get() : nullptr;
+    Vec want(y.size());
+    char name[64];
+
+    cuda::linear_tensor_core(dx.get(), c.n, c.in, dw.get(), gb, c.out, {sx.get(), peak.get()}, y.get());
+    cpu::linear(x.data(), c.n, c.in, w.data(), b, c.out, want.data());
+    std::snprintf(name, sizeof name, "tensor core n=%d %dx%d", c.n, c.out, c.in);
+    near(name, to_cpu(y), want, 5e-4f);
+
+    cuda::linear_int4_tensor_core(dx.get(), c.n, c.in, codes.get(), scales.get(), gb, c.out, {sx.get(), peak.get()}, y.get());
+    cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.scales.data(), b, c.out, want.data());
+    std::snprintf(name, sizeof name, "tensor core int4 n=%d %dx%d", c.n, c.out, c.in);
+    near(name, to_cpu(y), want, 5e-4f);
+  }
+}
+
 static void test_nll() {
   const int n = 3, vocab = 5000;
   const Vec logits = random_vec(n * vocab, 40);  // a naive exp() would overflow
@@ -270,6 +304,7 @@ int main() {
     test_rows();
     test_linear();
     test_linear_int4();
+    test_tensor_core();
     test_nll();
     test_rope();
     test_attention(14, 2, 64, 16, 1);
