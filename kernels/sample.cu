@@ -64,7 +64,33 @@ __global__ void sample_kernel(const float* logits, int vocab, const float* tempe
   }
 }
 
+__global__ void nll_kernel(const float* logits, int vocab, const int* target, float* nll) {
+  __shared__ float reduce[kWarps];
+  const float* row = logits + static_cast<std::size_t>(blockIdx.x) * vocab;
+  float top = -INFINITY;
+  for (int i = threadIdx.x; i < vocab; i += blockDim.x) top = fmaxf(top, row[i]);
+  top = warp_max(top);
+  if (threadIdx.x % 32 == 0) reduce[threadIdx.x / 32] = top;
+  __syncthreads();
+  for (int w = 0; w < kWarps; ++w) top = fmaxf(top, reduce[w]);
+  __syncthreads();
+
+  float sum = 0;
+  for (int i = threadIdx.x; i < vocab; i += blockDim.x) sum += expf(row[i] - top);
+  sum = warp_sum(sum);
+  if (threadIdx.x % 32 == 0) reduce[threadIdx.x / 32] = sum;
+  __syncthreads();
+  if (threadIdx.x == 0) {
+    for (int w = 1; w < kWarps; ++w) sum += reduce[w];
+    nll[blockIdx.x] = logf(sum) - (row[target[blockIdx.x]] - top);
+  }
+}
+
 }  // namespace
+
+void negative_log_likelihood(const float* logits, int n, int vocab, const int* target, float* nll) {
+  if (n) LAUNCH(n, kThreads, nll_kernel, logits, vocab, target, nll);
+}
 
 void sample(const float* logits, int n, int vocab, const float* temperature,
             const std::uint64_t* seed, int* token) {

@@ -7,6 +7,7 @@
 
 #include "pagedllm/cuda_ops.h"
 #include "pagedllm/cuda_util.h"
+#include "pagedllm/quantize.h"
 #include "pagedllm/safetensors.h"
 
 namespace pagedllm {
@@ -14,6 +15,15 @@ namespace pagedllm {
 using cuda::DeviceBuffer;
 
 int cuda_device_count() { return cuda::device_count(); }
+
+Precision parse_precision(const std::string& name) {
+  for (const Precision p : {Precision::FP16, Precision::INT4, Precision::INT4_ALL})
+    if (name == precision_name(p)) return p;
+  throw std::invalid_argument("precision must be fp16, int4 or int4-all");
+}
+const char* precision_name(Precision p) {
+  return p == Precision::FP16 ? "fp16" : p == Precision::INT4 ? "int4" : "int4-all";
+}
 
 namespace {
 
@@ -57,9 +67,41 @@ class StagedArray {
   DeviceBuffer<T> device_;
 };
 
+// A weight matrix [out, in] in either format. Unused buffers are empty.
 struct Matrix {
-  DeviceBuffer<half> w;
   int out, in;
+  DeviceBuffer<half> fp16;
+  DeviceBuffer<std::uint32_t> codes;
+  DeviceBuffer<half> scales;
+
+  Matrix(const TensorView& t, bool int4)
+      : out(static_cast<int>(t.shape[0])), in(static_cast<int>(t.shape[1])), fp16(0), codes(0), scales(0) {
+    if (!int4) {
+      fp16 = upload_f16(t);
+      return;
+    }
+    const Int4Matrix m = quantize_int4(t.to_f32(), t.shape[0], t.shape[1]);
+    codes = DeviceBuffer<std::uint32_t>(m.codes.size());
+    codes.upload(m.codes.data());
+    scales = DeviceBuffer<half>(m.scales.size());
+    scales.upload(reinterpret_cast<const half*>(m.scales.data()));
+  }
+  std::size_t bytes() const { return fp16.size() * 2 + codes.size() * 4 + scales.size() * 2; }
+
+  void multiply(const float* x, int n, const float* bias, float* y) const {
+    if (codes.size()) {
+      cuda::linear_int4(x, n, in, codes.get(), scales.get(), bias, out, y);
+    } else {
+      cuda::linear(x, n, in, fp16.get(), bias, out, y);
+    }
+  }
+  void pick_rows(const int* tokens, int n, float* y) const {
+    if (codes.size()) {
+      cuda::embed_int4(tokens, n, codes.get(), scales.get(), in, y);
+    } else {
+      cuda::embed(tokens, n, fp16.get(), in, y);
+    }
+  }
 };
 
 struct Layer {
@@ -163,9 +205,10 @@ struct CudaModel::Impl {
       if (t.shape != shape) throw std::runtime_error(name + ": shape does not match config.json");
       return t;
     };
+    bool int4 = opt.precision == Precision::INT4_ALL;
     const auto matrix = [&](const std::string& name, std::size_t rows, std::size_t cols) {
-      Matrix m{upload_f16(tensor(name + ".weight", {rows, cols})), static_cast<int>(rows), static_cast<int>(cols)};
-      weight_bytes += m.w.size() * sizeof(half);
+      Matrix m(tensor(name + ".weight", {rows, cols}), int4);
+      weight_bytes += m.bytes();
       return m;
     };
     const auto vec = [&](const std::string& name, std::size_t n) {
@@ -177,6 +220,7 @@ struct CudaModel::Impl {
     embedding.push_back(matrix("model.embed_tokens", config.vocab_size, dim));
     if (!config.tie_word_embeddings) lm_head.push_back(matrix("lm_head", config.vocab_size, dim));
     final_norm.push_back(vec("model.norm.weight", dim));
+    int4 = opt.precision != Precision::FP16;
     for (std::size_t i = 0; i < config.num_layers; ++i) {
       const std::string p = "model.layers." + std::to_string(i) + ".";
       layers.push_back(Layer{vec(p + "input_layernorm.weight", dim),
@@ -224,7 +268,7 @@ struct CudaModel::Impl {
   }
 
   void matmul(const char* name, const Matrix& m, const float* in, int n, const float* bias, float* y) {
-    op(name, [&] { cuda::linear(in, n, m.in, m.w.get(), bias, m.out, y); });
+    op(name, [&] { m.multiply(in, n, bias, y); });
   }
 
   std::vector<int> kv_slots(const StepInput& in) const {
@@ -259,7 +303,7 @@ struct CudaModel::Impl {
     const int* table = block_table.send(in.block_table);
     const int* token = tokens.send(in.token);
 
-    op("embed", [&] { cuda::embed(token, n, embedding[0].w.get(), d, x.get()); });
+    op("embed", [&] { embedding[0].pick_rows(token, n, x.get()); });
     for (std::size_t i = 0; i < layers.size(); ++i) {
       const Layer& l = layers[i];
       const cuda::PagedKv kv{k_pool[i].get(), v_pool[i].get(), table, max_blocks, opt.block_size};
@@ -287,6 +331,20 @@ struct CudaModel::Impl {
       matmul("linear_mlp", l.down, gate.get(), n, nullptr, out.get());
       op("add", [&] { cuda::axpy(1.0f, out.get(), x.get(), size); });
     }
+  }
+
+  // Runs a step and computes its logits a buffer at a time.
+  template <typename F>
+  void each_output_chunk(const StepInput& in, F&& use) {
+    forward(in);
+    const int* rows = output_rows.send(in.output_rows);
+    const int total = static_cast<int>(in.output_rows.size());
+    for (int first = 0; first < total; first += opt.max_sequences) {
+      const int count = std::min(opt.max_sequences, total - first);
+      output_layer(rows, first, count);
+      use(static_cast<std::size_t>(first), count);
+    }
+    finish();
   }
 
   // Logits of output rows [first, first + count) into the logits buffer.
@@ -326,17 +384,26 @@ std::vector<int> CudaModel::step(const StepInput& in) {
 
 std::vector<float> CudaModel::logits(const StepInput& in) {
   Impl& m = *impl_;
-  m.forward(in);
-  const int* rows = m.output_rows.send(in.output_rows);
-  const int total = static_cast<int>(in.output_rows.size());
-  std::vector<float> result(static_cast<std::size_t>(total) * m.vocab);
-  for (int first = 0; first < total; first += m.opt.max_sequences) {
-    const int count = std::min(m.opt.max_sequences, total - first);
-    m.output_layer(rows, first, count);
-    CUDA_CHECK(cudaMemcpy(&result[static_cast<std::size_t>(first) * m.vocab], m.logits.get(),
+  std::vector<float> result(in.output_rows.size() * m.vocab);
+  m.each_output_chunk(in, [&](std::size_t first, int count) {
+    CUDA_CHECK(cudaMemcpy(&result[first * m.vocab], m.logits.get(),
                           static_cast<std::size_t>(count) * m.vocab * sizeof(float), cudaMemcpyDeviceToHost));
-  }
-  m.finish();
+  });
+  return result;
+}
+
+std::vector<float> CudaModel::nll(const StepInput& in, const std::vector<int>& target) {
+  Impl& m = *impl_;
+  require(target.size() == in.output_rows.size(), "nll: one target per output row");
+  for (const int t : target) require(t >= 0 && t < m.vocab, "nll: target out of range");
+  std::vector<float> result(target.size());
+  DeviceBuffer<int> targets(m.opt.max_sequences);
+  DeviceBuffer<float> values(m.opt.max_sequences);
+  m.each_output_chunk(in, [&](std::size_t first, int count) {
+    CUDA_CHECK(cudaMemcpy(targets.get(), &target[first], count * sizeof(int), cudaMemcpyHostToDevice));
+    cuda::negative_log_likelihood(m.logits.get(), count, m.vocab, targets.get(), values.get());
+    CUDA_CHECK(cudaMemcpy(&result[first], values.get(), count * sizeof(float), cudaMemcpyDeviceToHost));
+  });
   return result;
 }
 

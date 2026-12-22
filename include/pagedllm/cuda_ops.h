@@ -26,6 +26,11 @@ void gather_rows(const float* x, const int* index, int n, int d, float* y);
 // in must be a multiple of 4.
 void linear(const float* x, int n, int in, const half* w, const float* bias, int out, float* y);
 
+// The same with INT4 weights in the format of quantize.h. in must be a multiple of 32.
+void linear_int4(const float* x, int n, int in, const std::uint32_t* w, const half* scale,
+                 const float* bias, int out, float* y);
+void embed_int4(const int* tokens, int n, const std::uint32_t* w, const half* scale, int d, float* y);
+
 void rms_norm(const float* x, int n, int d, const float* weight, float eps, float* y);
 
 void swiglu(const float* gate, const float* up, std::size_t n, float* h);
@@ -58,5 +63,8 @@ void attention(const float* q, int n, int heads, int kv_heads, int head_dim, con
 // softmax(logits / temperature) using seed. Writes -1 if a row has NaN or infinity.
 void sample(const float* logits, int n, int vocab, const float* temperature,
             const std::uint64_t* seed, int* token);
+
+// nll[r] = -log softmax(logits[r])[target[r]]
+void negative_log_likelihood(const float* logits, int n, int vocab, const int* target, float* nll);
 
 }  // namespace pagedllm::cuda

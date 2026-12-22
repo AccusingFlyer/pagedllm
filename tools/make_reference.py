@@ -53,8 +53,8 @@ def tiny(out_dir):
     torch.manual_seed(1)  # chosen so no top-2 gap is close to rounding error
     for name, tied in [("tied", True), ("untied", False)]:
         config = Qwen2Config(
-            vocab_size=96, hidden_size=48, intermediate_size=80, num_hidden_layers=2,
-            num_attention_heads=6, num_key_value_heads=2, max_position_embeddings=128,
+            vocab_size=96, hidden_size=64, intermediate_size=96, num_hidden_layers=2,
+            num_attention_heads=8, num_key_value_heads=2, max_position_embeddings=128,
             tie_word_embeddings=tied, initializer_range=0.2,
         )
         d = os.path.join(out_dir, name)

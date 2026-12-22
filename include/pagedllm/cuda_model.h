@@ -12,15 +12,24 @@ namespace pagedllm {
 
 int cuda_device_count();  // 0 without a GPU or driver
 
+enum class Precision {
+  FP16,     // every matrix in FP16
+  INT4,     // layers in INT4; embedding and output layer in FP16
+  INT4_ALL  // embedding and output layer in INT4 too
+};
+Precision parse_precision(const std::string& name);  // "fp16", "int4" or "int4-all"
+const char* precision_name(Precision p);
+
 struct CudaModelOptions {
   int max_sequences = 1;   // sequences that can hold KV blocks at once
   int max_rows = 512;      // tokens processed in one step, over all sequences
   int max_length = 4096;   // longest sequence, prompt plus output
   int block_size = 16;     // positions per KV block
   int num_blocks = 256;    // KV blocks in the pool, shared by all sequences
+  Precision precision = Precision::FP16;
 };
 
-// Qwen2 on the GPU with FP16 weights and a paged FP16 KV cache. Deciding which
+// Qwen2 on the GPU with FP16 or INT4 weights and a paged FP16 KV cache. Deciding which
 // blocks belong to which sequence is the caller's job.
 class CudaModel {
  public:
@@ -31,6 +40,9 @@ class CudaModel {
   std::vector<int> step(const StepInput& in);
   // Logits [output_rows, vocab] instead of tokens; temperature and seed are ignored.
   std::vector<float> logits(const StepInput& in);
+
+  // Negative log likelihood of target[i] as the token after output_rows[i], for perplexity.
+  std::vector<float> nll(const StepInput& in, const std::vector<int>& target);
 
   const ModelConfig& config() const;
   const CudaModelOptions& options() const;

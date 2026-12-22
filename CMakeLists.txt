@@ -23,7 +23,7 @@ endif()
 
 # CPU reference backend. Every CUDA kernel is tested against it.
 add_library(pagedllm_cpu src/block_manager.cpp src/config.cpp src/cpu_model.cpp src/cpu_ops.cpp
-                         src/json.cpp src/safetensors.cpp src/scheduler.cpp)
+                         src/json.cpp src/quantize.cpp src/safetensors.cpp src/scheduler.cpp)
 target_include_directories(pagedllm_cpu PUBLIC include)
 target_compile_options(pagedllm_cpu PRIVATE -Wall -Wextra)
 find_package(OpenMP COMPONENTS CXX)  # optional: spreads the CPU math over all cores
@@ -49,8 +49,8 @@ foreach(kind tied untied)
 endforeach()
 set_tests_properties(cpu_ops loader scheduler reference_tied reference_untied PROPERTIES LABELS cpu)
 
-set(CUDA_SOURCES kernels/attention.cu kernels/elementwise.cu kernels/linear.cu kernels/sample.cu
-                 src/cuda_model.cu)
+set(CUDA_SOURCES kernels/attention.cu kernels/elementwise.cu kernels/linear.cu
+                 kernels/linear_int4.cu kernels/sample.cu src/cuda_model.cu)
 if(PAGEDLLM_CUDA)
   # sm_75 = Turing (Tesla T4), the GPU all results are measured on.
   if(NOT CMAKE_CUDA_ARCHITECTURES)

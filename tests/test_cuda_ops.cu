@@ -9,6 +9,7 @@
 #include "pagedllm/cpu_ops.h"
 #include "pagedllm/cuda_ops.h"
 #include "pagedllm/cuda_util.h"
+#include "pagedllm/quantize.h"
 #include "pagedllm/safetensors.h"
 #include "test_util.h"
 
@@ -127,6 +128,49 @@ static void test_linear() {
   }
 }
 
+static void test_linear_int4() {
+  struct Case { int n, in, out; bool bias; };
+  const std::vector<Case> cases{{1, 32, 5, true}, {1, 896, 4864, false}, {3, 256, 33, true}, {8, 288, 64, false}, {21, 1536, 70, true}};
+  for (const Case& c : cases) {
+    const Vec x = random_vec(std::size_t(c.n) * c.in), bias = random_vec(c.out, 10);
+    Vec w = random_vec(std::size_t(c.in) * c.out, 0.05f);
+    std::fill(w.begin(), w.begin() + 32, 0.0f);  // an all-zero group
+    const Int4Matrix m = quantize_int4(w, c.out, c.in);
+    const auto dx = to_gpu(x), db = to_gpu(bias);
+    const auto codes = to_gpu(m.codes);
+    DeviceBuffer<half> scales(m.scales.size());
+    scales.upload(reinterpret_cast<const half*>(m.scales.data()));
+    DeviceBuffer<float> y(std::size_t(c.n) * c.out);
+    cuda::linear_int4(dx.get(), c.n, c.in, codes.get(), scales.get(), c.bias ? db.get() : nullptr, c.out, y.get());
+    Vec want(y.size());
+    cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.scales.data(), c.bias ? bias.data() : nullptr, c.out, want.data());
+    char name[64];
+    std::snprintf(name, sizeof name, "linear_int4 n=%d %dx%d", c.n, c.out, c.in);
+    near(name, to_cpu(y), want, 2e-6f);
+
+    const std::vector<int> pick{c.out - 1, 0, 2};
+    const auto dp = to_gpu(pick);
+    DeviceBuffer<float> rows(3 * std::size_t(c.in));
+    cuda::embed_int4(dp.get(), 3, codes.get(), scales.get(), c.in, rows.get());
+    Vec row_ref(rows.size());
+    for (int r = 0; r < 3; ++r) dequantize_row(m.codes.data(), m.scales.data(), pick[r], c.in, &row_ref[r * std::size_t(c.in)]);
+    near("embed_int4", to_cpu(rows), row_ref, 0);
+  }
+}
+
+static void test_nll() {
+  const int n = 3, vocab = 5000;
+  const Vec logits = random_vec(n * vocab, 40);  // a naive exp() would overflow
+  const std::vector<int> target{0, 4999, 77};
+  const auto dl = to_gpu(logits);
+  const auto dt = to_gpu(target);
+  DeviceBuffer<float> out(n);
+  cuda::negative_log_likelihood(dl.get(), n, vocab, dt.get(), out.get());
+  Vec want;
+  for (int r = 0; r < n; ++r) want.push_back(cpu::negative_log_likelihood(&logits[r * vocab], vocab, target[r]));
+  near("negative_log_likelihood", to_cpu(out), want, 1e-6f);
+}
+
 static Vec rope_table(int len, int head_dim, double theta) {
   Vec t;
   for (int p = 0; p < len; ++p)
@@ -225,6 +269,8 @@ int main() {
     test_elementwise();
     test_rows();
     test_linear();
+    test_linear_int4();
+    test_nll();
     test_rope();
     test_attention(14, 2, 64, 16, 1);
     test_attention(12, 2, 128, 16, 1);

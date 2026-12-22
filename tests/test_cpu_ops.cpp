@@ -1,8 +1,10 @@
 // Hand-checkable cases. Whole-model accuracy is covered by test_reference.
 #include <cmath>
+#include <random>
 #include <vector>
 
 #include "pagedllm/cpu_ops.h"
+#include "pagedllm/quantize.h"
 #include "test_util.h"
 
 using namespace pagedllm;
@@ -73,6 +75,44 @@ int main() {
     Vec h(3);
     cpu::swiglu(gate.data(), up.data(), 3, h.data());
     near(h, {0, 2 / (1 + std::exp(-1.0f)), 0}, "swiglu");
+  }
+  {
+    // Values that sit exactly on codes survive quantization exactly.
+    Vec w(64);
+    for (int i = 0; i < 64; ++i) w[i] = static_cast<float>(i % 16 - 8) * (i < 32 ? 0.25f : -2.0f);
+    const Int4Matrix m = quantize_int4(w, 1, 64);
+    Vec back(64);
+    dequantize_row(m.codes.data(), m.scales.data(), 0, 64, back.data());
+    near(back, w, "int4 exact values", 0);
+    CHECK(m.bytes() == 64 / 2 + 2 * 2, "int4 size %zu", m.bytes());
+    // Ordinary values land within half a step, except the clipped peak.
+    std::mt19937 rng(3);
+    std::normal_distribution<float> dist;
+    Vec r(3200);
+    for (float& v : r) v = dist(rng);
+    const Int4Matrix q = quantize_int4(r, 10, 320);
+    double error = 0, total = 0;
+    for (std::size_t o = 0; o < 10; ++o) {
+      Vec row(320);
+      dequantize_row(q.codes.data(), q.scales.data(), o, 320, row.data());
+      for (std::size_t i = 0; i < 320; ++i) {
+        error += std::pow(row[i] - r[o * 320 + i], 2);
+        total += r[o * 320 + i] * r[o * 320 + i];
+      }
+    }
+    CHECK(error / total < 0.01, "int4 relative squared error %g", error / total);
+    std::printf("int4 relative squared error on normal weights: %.4f\n", error / total);
+    const Vec x = [&] { Vec v(320); for (float& f : v) f = dist(rng); return v; }();
+    Vec y(10), want(10), full(3200);
+    for (std::size_t o = 0; o < 10; ++o) dequantize_row(q.codes.data(), q.scales.data(), o, 320, &full[o * 320]);
+    cpu::linear_int4(x.data(), 1, 320, q.codes.data(), q.scales.data(), nullptr, 10, y.data());
+    cpu::linear(x.data(), 1, 320, full.data(), nullptr, 10, want.data());
+    near(y, want, "linear_int4", 0);
+  }
+  {
+    const Vec x{1000, 1000, -1000};
+    near({cpu::negative_log_likelihood(x.data(), 3, 1), cpu::negative_log_likelihood(x.data(), 3, 2)},
+         {std::log(2.0f), 2000 + std::log(2.0f)}, "nll", 1e-3f);
   }
   const Vec tie{1, 3, 3};
   CHECK(cpu::argmax(tie.data(), 3) == 1, "argmax tie");

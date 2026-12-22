@@ -12,8 +12,8 @@ namespace pagedllm {
 
 class Engine {
  public:
-  Engine(const std::string& model_dir, const SchedulerOptions& o)
-      : model_(model_dir, {o.max_sequences, o.max_rows, o.max_length, o.block_size, o.num_blocks}),
+  Engine(const std::string& model_dir, const SchedulerOptions& o, Precision precision = Precision::FP16)
+      : model_(model_dir, {o.max_sequences, o.max_rows, o.max_length, o.block_size, o.num_blocks, precision}),
         scheduler_(o) {}
 
   std::uint64_t add(const Request& r) {

@@ -36,6 +36,12 @@ struct dim3 {
 using std::min;
 inline float4 make_float4(float x, float y, float z, float w) { return {x, y, z, w}; }
 
+inline float __uint_as_float(unsigned u) {
+  float f;
+  std::memcpy(&f, &u, sizeof f);
+  return f;
+}
+
 namespace emu {
 
 struct Fiber;
