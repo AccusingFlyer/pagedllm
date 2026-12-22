@@ -12,7 +12,7 @@
 | 7 | README, study guide, resume bullets | Done |
 | 8 | Upstream pull request | Not started. Needs the owner: see handoff section 9 |
 
-Results are in `results/2026-12-22-t4-first-engine-run/`, `results/2026-12-22-t4-staged-weights/` and `results/2026-12-22-t4-third-engine-run/`. Perplexity on WikiText-2 (65,472 tokens): 1.5B FP16 10.84, INT4 calibrated 11.24, INT4-all calibrated 11.35. Weights: 3.09, 1.29 and 0.97 GB.
+The final numbers are in `results/2026-12-22-final-comparison/`. Earlier rounds: `results/2026-12-22-t4-first-engine-run/`, `results/2026-12-22-t4-staged-weights/` and `results/2026-12-22-t4-third-engine-run/`. Perplexity on WikiText-2 (65,472 tokens): 1.5B FP16 10.84, INT4 calibrated 11.24, INT4-all calibrated 11.35. Weights: 3.09, 1.29 and 0.97 GB.
 
 `tests/emu` runs the real kernel source on the CPU. It checks logic and memory access, not speed. So far everything that passed there also passed on the T4.
 
@@ -21,7 +21,7 @@ Results are in `results/2026-12-22-t4-first-engine-run/`, `results/2026-12-22-t4
 - Scheduler and block manager: 3,000 randomized runs with preemption, prefix sharing and cancellation, no leaked blocks.
 - Tokenizer: identical to Hugging Face on 20,005 random Unicode texts.
 - INT4 with calibration. A CPU experiment on 0.5B put the perplexity increase at 7.5%, down from 16.4% for the first format.
-- HTTP server, on the emulator with a tiny model.
+- HTTP server, benchmarked with up to 64 concurrent requests on the T4.
 - GPU loop on Colab (`kaggle/colab.ipynb`).
 - Measured T4 read bandwidth: about 270 GB/s. This is the ceiling for decode speed.
 

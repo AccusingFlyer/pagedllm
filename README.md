@@ -29,7 +29,7 @@ An LLM inference engine in C++ and CUDA, written from scratch: hand-written kern
 - **vLLM is clearly faster under load**, by 1.5 to 1.8 times from 8 users up. Matmuls take about 90% of this engine's GPU time, so most of the gap is likely there: at 512 rows the best kernel here reaches 8.9 TFLOP/s, and the T4 is rated at 65 for FP16.
 - **For one user in FP16, all three are close**, because reading the weights from memory is the limit. Without HTTP, pagedllm decodes at 84% of that limit.
 - **Against llama.cpp it depends on the load.** llama.cpp wins at 8 users, and at 1 user with 4-bit weights (131 against 90 tokens per second). pagedllm wins at 32 and 64 users in both formats.
-- **With 64 users its output is the steadiest**: 99% of gaps between tokens are under 106 ms in FP16, against 348 for vLLM. Prompts are processed in small pieces so that they do not hold up running requests. At 8 and 32 users vLLM is steadier.
+- **With 64 users its output is the steadiest**: 99% of gaps between tokens are under 107 ms in FP16, against 348 for vLLM. Prompts are processed in small pieces so that they do not hold up running requests. At 8 and 32 users vLLM is steadier.
 
 All servers ran one after the other on the same GPU with the same client: 128 random prompt tokens, exactly 128 output tokens, greedy, median of 5 runs after a warm-up. The 4-bit formats differ (5 bits per weight with calibration here, Q4_0 for llama.cpp), and vLLM was measured in FP16 only. Raw data, versions and settings: [`results/2026-12-22-final-comparison`](results/2026-12-22-final-comparison).
 
