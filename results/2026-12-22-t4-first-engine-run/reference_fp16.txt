@@ -1,0 +1,10 @@
+prompt 0: 5+32 tokens, max error 0.0323 (cached 0.0323), greedy match
+prompt 1: 5+32 tokens, max error 0.0283 (cached 0.0283), greedy match
+prompt 2: 12+32 tokens, max error 0.0167 (cached 0.0167), greedy match
+prompt 3: 3+32 tokens, max error 0.0273 (cached 0.0273), greedy match
+prompt 4: 14+32 tokens, max error 0.059 (cached 0.059), greedy match
+prompt 5: 117+32 tokens, max error 0.0306 (cached 0.0306), greedy match
+prompt 6: 40+32 tokens, max error 0.176 (cached 0.176), greedy match
+prompt 7: 37+27 tokens, max error 0.176 (cached 0.176), greedy match
+max error 0.176, mean error 0.00339, smallest top-2 gap 0.00886
+reference: 25 checks, 0 failures

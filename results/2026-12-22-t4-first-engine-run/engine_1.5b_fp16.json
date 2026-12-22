@@ -1,0 +1,24 @@
+{
+  "benchmark": "engine",
+  "commit": "7592dee86bf7f28ded67dfcdba1e492f77ef51ce",
+  "gpu": "Tesla T4",
+  "driver": "580.82.07",
+  "model": "Qwen2.5-1.5B-Instruct",
+  "precision": "fp16",
+  "calibrated": false,
+  "tensor_core_rows": 0,
+  "grouped_attention": false,
+  "prompt_tokens": 64,
+  "output_tokens": 64,
+  "max_rows_per_step": 512,
+  "runs": 3,
+  "weight_gb": 3.0877,
+  "kv_pool_gb": 0.1321,
+  "gpu_memory_gb": 3.7716,
+  "bandwidth_gb_per_s": 269.785,
+  "results": [
+    {"concurrency": 1, "requests_per_run": 4, "output_tokens_per_s": {"median": 58.8540, "min": 58.8308, "max": 59.0209}, "ttft_ms": {"p50": 222.236, "p99": 223.569}, "itl_ms": {"p50": 13.7154, "p99": 13.8159}, "kernel_ms": {"add": 67.965, "attention": 108.423, "embed": 3.787, "kv_store": 44.533, "linear_attn": 583.117, "linear_mlp": 3061.143, "linear_output": 440.777, "norm": 117.246, "rope": 52.875, "sample": 57.494, "swiglu": 40.054}},
+    {"concurrency": 8, "requests_per_run": 16, "output_tokens_per_s": {"median": 107.7773, "min": 107.3647, "max": 108.5617}, "ttft_ms": {"p50": 1732.925, "p99": 1742.752}, "itl_ms": {"p50": 47.8171, "p99": 50.9759}, "kernel_ms": {"add": 38.592, "attention": 114.907, "embed": 2.580, "kv_store": 23.124, "linear_attn": 1167.649, "linear_mlp": 7714.260, "linear_output": 452.754, "norm": 61.987, "rope": 27.992, "sample": 29.651, "swiglu": 37.376}},
+    {"concurrency": 32, "requests_per_run": 64, "output_tokens_per_s": {"median": 125.1516, "min": 123.9471, "max": 126.6342}, "ttft_ms": {"p50": 1860.059, "p99": 7508.249}, "itl_ms": {"p50": 144.1340, "p99": 1842.9745}, "kernel_ms": {"add": 61.066, "attention": 400.878, "embed": 3.668, "kv_store": 28.671, "linear_attn": 3107.341, "linear_mlp": 27295.524, "linear_output": 2106.009, "norm": 82.818, "rope": 40.375, "sample": 35.446, "swiglu": 101.249}}
+  ]
+}
