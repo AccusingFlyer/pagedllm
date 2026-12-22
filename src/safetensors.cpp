@@ -7,6 +7,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <string_view>
@@ -194,6 +195,25 @@ void SafeTensors::parse(const std::string& path) {
     t.bytes = bytes;
     tensors_.emplace(name, std::move(t));
   }
+}
+
+void write_safetensors(const std::string& path, const std::map<std::string, std::vector<float>>& tensors) {
+  std::string header = "{";
+  std::size_t offset = 0;
+  for (const auto& [name, values] : tensors) {
+    const std::size_t end = offset + values.size() * sizeof(float);
+    header += (offset ? ",\"" : "\"") + name + "\":{\"dtype\":\"F32\",\"shape\":[" + std::to_string(values.size()) +
+              "],\"data_offsets\":[" + std::to_string(offset) + "," + std::to_string(end) + "]}";
+    offset = end;
+  }
+  header += "}";
+  header.resize((header.size() + 7) / 8 * 8, ' ');  // keeps the data aligned
+  std::ofstream f(path, std::ios::binary);
+  for (int i = 0; i < 8; ++i) f.put(static_cast<char>(static_cast<std::uint64_t>(header.size()) >> (8 * i)));
+  f << header;
+  for (const auto& [name, values] : tensors)
+    f.write(reinterpret_cast<const char*>(values.data()), static_cast<std::streamsize>(values.size() * sizeof(float)));
+  if (!f.flush()) throw std::runtime_error("cannot write " + path);
 }
 
 const TensorView& SafeTensors::at(const std::string& name) const {

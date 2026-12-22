@@ -78,13 +78,13 @@ int main() {
   }
   {
     // Values that sit exactly on codes survive quantization exactly.
-    Vec w(64);
-    for (int i = 0; i < 64; ++i) w[i] = static_cast<float>(i % 16 - 8) * (i < 32 ? 0.25f : -2.0f);
-    const Int4Matrix m = quantize_int4(w, 1, 64);
-    Vec back(64);
-    dequantize_row(m.codes.data(), m.scales.data(), 0, 64, back.data());
+    Vec w(96, 0.5f);  // the last group is constant
+    for (int i = 0; i < 64; ++i) w[i] = static_cast<float>(i % 16) * (i < 32 ? 0.25f : 2.0f) - 3;
+    const Int4Matrix m = quantize_int4(w, 1, 96);
+    Vec back(96);
+    dequantize_row(m.codes.data(), m.params.data(), 0, 96, back.data());
     near(back, w, "int4 exact values", 0);
-    CHECK(m.bytes() == 64 / 2 + 2 * 2, "int4 size %zu", m.bytes());
+    CHECK(m.bytes() == 96 * 5 / 8, "int4 size %zu", m.bytes());
     // Ordinary values land within half a step, except the clipped peak.
     std::mt19937 rng(3);
     std::normal_distribution<float> dist;
@@ -94,7 +94,7 @@ int main() {
     double error = 0, total = 0;
     for (std::size_t o = 0; o < 10; ++o) {
       Vec row(320);
-      dequantize_row(q.codes.data(), q.scales.data(), o, 320, row.data());
+      dequantize_row(q.codes.data(), q.params.data(), o, 320, row.data());
       for (std::size_t i = 0; i < 320; ++i) {
         error += std::pow(row[i] - r[o * 320 + i], 2);
         total += r[o * 320 + i] * r[o * 320 + i];
@@ -102,10 +102,24 @@ int main() {
     }
     CHECK(error / total < 0.01, "int4 relative squared error %g", error / total);
     std::printf("int4 relative squared error on normal weights: %.4f\n", error / total);
+    // With importance, columns that matter are stored more accurately.
+    Vec importance(320, 1.0f);
+    for (std::size_t i = 0; i < 320; i += 4) importance[i] = 100;
+    const Int4Matrix weighted = quantize_int4(r, 10, 320, &importance);
+    const auto error_of_important = [&](const Int4Matrix& matrix) {
+      double sum = 0;
+      for (std::size_t o = 0; o < 10; ++o) {
+        Vec row(320);
+        dequantize_row(matrix.codes.data(), matrix.params.data(), o, 320, row.data());
+        for (std::size_t i = 0; i < 320; i += 4) sum += std::pow(row[i] - r[o * 320 + i], 2);
+      }
+      return sum;
+    };
+    CHECK(error_of_important(weighted) < 0.8 * error_of_important(q), "importance has no effect");
     const Vec x = [&] { Vec v(320); for (float& f : v) f = dist(rng); return v; }();
     Vec y(10), want(10), full(3200);
-    for (std::size_t o = 0; o < 10; ++o) dequantize_row(q.codes.data(), q.scales.data(), o, 320, &full[o * 320]);
-    cpu::linear_int4(x.data(), 1, 320, q.codes.data(), q.scales.data(), nullptr, 10, y.data());
+    for (std::size_t o = 0; o < 10; ++o) dequantize_row(q.codes.data(), q.params.data(), o, 320, &full[o * 320]);
+    cpu::linear_int4(x.data(), 1, 320, q.codes.data(), q.params.data(), nullptr, 10, y.data());
     cpu::linear(x.data(), 1, 320, full.data(), nullptr, 10, want.data());
     near(y, want, "linear_int4", 0);
   }

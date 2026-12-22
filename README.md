@@ -21,7 +21,7 @@ flowchart LR
 - **CUDA kernels** for FP16 and INT4 matmul, tensor core matmul, paged grouped-query attention, rotary embeddings, RMSNorm, SwiGLU and sampling. Weights and cache are FP16 or INT4; arithmetic is FP32.
 - **Paged KV cache** in 16-token blocks with reference counting and prefix sharing.
 - **Continuous batching** with chunked prompts, a token budget per step, and preemption when blocks run out.
-- **INT4 weights**: 4.5 bits per weight, one scale per 32 weights, quantized at load time.
+- **INT4 weights**: 5 bits per weight, with a scale and base per 32 weights. Optional calibration on sample text keeps precision where inputs are large.
 - **OpenAI-style HTTP server** with streaming.
 - **No inference library.** The engine uses no PyTorch and no ggml. The tokenizer, safetensors and JSON readers are written here too. The server uses [cpp-httplib](https://github.com/yhirose/cpp-httplib).
 
@@ -59,6 +59,14 @@ Then send it a request:
 
 ```bash
 curl http://127.0.0.1:8000/v1/chat/completions -d '{"messages": [{"role": "user", "content": "Hello!"}], "stream": true}'
+```
+
+For better INT4 quality, calibrate once per model folder. INT4 then picks the result up by itself:
+
+```bash
+pip install torch transformers safetensors pyarrow
+python tools/make_tokens.py path/to/Qwen2.5-0.5B-Instruct train.safetensors train
+./build/pagedllm_calibrate path/to/Qwen2.5-0.5B-Instruct train.safetensors
 ```
 
 ## Check against Hugging Face

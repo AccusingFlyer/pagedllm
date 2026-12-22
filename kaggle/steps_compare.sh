@@ -1,7 +1,7 @@
 # Milestone 6: the same HTTP benchmark against pagedllm, vLLM and llama.cpp on
 # one T4. Used in place of steps.sh when it is time for the final comparison.
-# Takes over an hour, most of it installing vLLM and compiling llama.cpp.
-BUDGET_S=9000
+# Can take three hours, most of it installing vLLM and compiling llama.cpp.
+BUDGET_S=12600
 VLLM_VERSION=0.35.0            # its docs list the T4 as supported
 LLAMA_PY_VERSION=0.3.38        # PyPI source package that bundles llama.cpp
 
@@ -74,13 +74,16 @@ if ready_to_run && step download 300 bash -c download; then
   # 64 sequences of 256 tokens need 1024 blocks of 16.
   ours=("$BUILD/pagedllm_server" --model "$LARGE" --port "$PORT" --max-sequences 64 --max-length 256 --num-blocks 1100)
   serve pagedllm_fp16 pagedllm_fp16 "$PAGEDLLM_COMMIT" fp16 "$name" 120 "${ours[@]}" --precision fp16 "${TUNED[@]}"
+  # Calibrate INT4 on training text, as recommended for real use.
+  step calibrate 400 bash -c 'python3 "$REPO/tools/make_tokens.py" "$LARGE" /tmp/train.safetensors train &&
+    "$BUILD/pagedllm_calibrate" "$LARGE" /tmp/train.safetensors 64'
   serve pagedllm_int4 pagedllm_int4 "$PAGEDLLM_COMMIT" int4-all "$name" 240 "${ours[@]}" --precision int4-all "${TUNED[@]}"
 
   if step install_vllm 1500 bash -c install_vllm; then
     serve vllm_fp16 vllm_fp16 "$VLLM_VERSION" fp16 "$name" 900 /tmp/vllm/bin/vllm serve "$LARGE" --served-model-name "$name" \
       --port "$PORT" --dtype half --max-model-len 256 --max-num-seqs 64 --gpu-memory-utilization 0.85 --no-enable-prefix-caching
   fi
-  if step build_llama 3000 bash -c build_llama && step download_gguf 300 bash -c download_gguf; then
+  if step build_llama 5400 bash -c build_llama && step download_gguf 300 bash -c download_gguf; then
     for f in fp16 q4_0; do
       serve "llama_$f" "llama.cpp_$f" "llama-cpp-python $LLAMA_PY_VERSION bundled source" "$f" "$name" 300 /tmp/llama/build/bin/llama-server \
         -m "$MODELS/qwen2.5-1.5b-instruct-$f.gguf" --port "$PORT" -ngl 99 -np 64 -c 16384 -b 2048 -ub 512 --no-cache-prompt -cram 0

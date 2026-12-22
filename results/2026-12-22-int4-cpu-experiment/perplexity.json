@@ -1,0 +1,41 @@
+{
+  "model": "Qwen2.5-0.5B-Instruct",
+  "device": "CPU, no GPU",
+  "dataset": "wikitext-2-raw-v1 test, first 24 windows of 512 tokens",
+  "scored_tokens": 12264,
+  "calibration": "wikitext-2-raw-v1 train, 24 windows of 512 tokens",
+  "torch": "2.16.0",
+  "transformers": "5.27.1",
+  "results": [
+    {
+      "format": "FP32",
+      "bits_per_weight": 32,
+      "perplexity": 18.9301,
+      "change_percent": 0.0
+    },
+    {
+      "format": "INT4, scale only (first version)",
+      "bits_per_weight": 4.5,
+      "perplexity": 22.0354,
+      "change_percent": 16.4
+    },
+    {
+      "format": "INT4, scale and base",
+      "bits_per_weight": 5,
+      "perplexity": 21.1497,
+      "change_percent": 11.7
+    },
+    {
+      "format": "INT4, scale and base, calibrated",
+      "bits_per_weight": 5,
+      "perplexity": 20.3538,
+      "change_percent": 7.5
+    },
+    {
+      "format": "INT4-all, scale and base, calibrated",
+      "bits_per_weight": 5,
+      "perplexity": 20.655,
+      "change_percent": 9.1
+    }
+  ]
+}

@@ -176,11 +176,11 @@ static int benchmark(const Args& a) {
     std::FILE* f = bench::open_output(a.out);
     std::fprintf(f,
                  "{\n  \"benchmark\": \"engine\",\n  \"commit\": \"%s\",\n  \"gpu\": \"%s\",\n  \"driver\": \"%s\",\n"
-                 "  \"model\": \"%s\",\n  \"precision\": \"%s\",\n  \"tensor_core_rows\": %d,\n  \"grouped_attention\": %s,\n  \"prompt_tokens\": %d,\n"
+                 "  \"model\": \"%s\",\n  \"precision\": \"%s\",\n  \"calibrated\": %s,\n  \"tensor_core_rows\": %d,\n  \"grouped_attention\": %s,\n  \"prompt_tokens\": %d,\n"
                  "  \"output_tokens\": %d,\n  \"max_rows_per_step\": %d,\n  \"runs\": %d,\n  \"weight_gb\": %.4f,\n"
                  "  \"kv_pool_gb\": %.4f,\n  \"gpu_memory_gb\": %.4f,\n  \"bandwidth_gb_per_s\": %.3f,\n  \"results\": [\n%s\n  ]\n}\n",
                  bench::env("PAGEDLLM_COMMIT").c_str(), model.device_name().c_str(), bench::env("PAGEDLLM_DRIVER").c_str(),
-                 a.model_name.c_str(), a.precision.c_str(), a.tensor_core_rows, a.grouped_attention ? "true" : "false", a.prompt, a.output, o.max_rows, a.runs, weight_gb,
+                 a.model_name.c_str(), a.precision.c_str(), model.calibrated() ? "true" : "false", a.tensor_core_rows, a.grouped_attention ? "true" : "false", a.prompt, a.output, o.max_rows, a.runs, weight_gb,
                  double(model.kv_bytes()) / 1e9, peak_gb, a.bandwidth, rows.c_str());
     std::fclose(f);
   }

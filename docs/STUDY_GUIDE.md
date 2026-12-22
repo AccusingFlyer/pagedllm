@@ -200,20 +200,30 @@ The softmax needs the largest score of the *whole* sequence, which is not known 
 
 ### 3.8 INT4 weights: `src/quantize.cpp`, `kernels/linear_int4.cu`
 
-Each run of 32 weights shares one FP16 scale, and each weight becomes a 4-bit code from 0 to 15:
+Each run of 32 weights shares two FP16 numbers, a **base** and a **scale**. Each weight becomes a 4-bit code from 0 to 15:
 
 ```
-weight ≈ scale × (code - 8) / 16
-size   = (32 × 4 bits + 16 bits) / 32 = 4.5 bits per weight, against 16 for FP16
+weight ≈ base + scale × code / 16
+size   = (32 × 4 bits + 2 × 16 bits) / 32 = 5 bits per weight, against 16 for FP16
 ```
 
-Choosing the scale: the obvious choice makes the largest weight fit exactly. But one large weight then forces coarse steps on the other 31. So the quantizer tries 12 slightly smaller scales, clips the largest weight a little, and keeps whichever gives the smallest squared error.
+Think of drawing 16 evenly spaced marks between the smallest and largest weight of the group, and writing down which mark each weight is nearest to.
 
-On the GPU, turning a 4-bit integer into a float with the normal instruction is slow. The kernel builds the float directly out of bits. In the float `1.0`, the fraction bits are all zero. Putting a 4-bit code into the top four fraction bits gives exactly `1 + code/16`, and subtracting 1.5 gives `(code - 8)/16`:
+Choosing the marks well is most of the work, and three ideas help:
+
+- **Clipping.** Marks that reach the largest weight exactly are spread wide, which is coarse for the other 31. So the quantizer tries 12 slightly narrower ranges.
+- **Refitting.** Once each weight has a code, the best base and scale for those codes come from fitting a straight line through the points (code, weight).
+- **Importance.** An error in a weight only matters as much as the input it multiplies. `pagedllm_calibrate` runs sample text through the model and records how large each input usually is. The fit then counts errors on large inputs more. The sample text is training data, never the text used to measure quality.
+
+The first version had only a scale and no importance. In a small CPU experiment with the 0.5B model it raised perplexity by 16.4%. Adding the base brought that to 11.7%, and adding importance to 7.5% (`results/2026-12-22-int4-cpu-experiment`).
+
+On the GPU, turning a 4-bit integer into a float with the normal instruction is slow. The kernel builds the float directly out of bits. In the float `1.0`, the fraction bits are all zero. Putting a 4-bit code into the top four fraction bits gives exactly `1 + code/16`:
 
 ```cpp
-return __uint_as_float((bits & 0x00780000u) | 0x3F800000u) - 1.5f;
+return madd(scale, __uint_as_float((bits & 0x00780000u) | 0x3F800000u), offset);
 ```
+
+`offset` is `base - scale`, which cancels the extra 1. It is worked out once per group.
 
 ### 3.9 Tensor cores: `kernels/tensor_core.cu`
 
@@ -264,7 +274,8 @@ Two ideas here are worth remembering.
 | Look up shared blocks by exact tokens | By hash | A hash collision would give one user another user's cache |
 | One flat list of rows per step | Padded rectangle (requests × length) | Padding wastes work, and prompts and decoding could not share a step |
 | Running softmax in tiles | Store all scores, then normalize | Storing them needs memory that grows with length |
-| Symmetric INT4, groups of 32 | One scale per row; or a zero point per group | One scale per row is much less accurate. A zero point costs extra bits and work |
+| INT4 groups of 32 with scale and base | Scale only (4.5 bits instead of 5) | Weights in a group are rarely centred on zero, so half the codes were often wasted. Perplexity got clearly worse |
+| Calibrate INT4 on sample text | Treat all weights alike | Inputs differ a lot in size, so equal treatment spends precision where it does not matter |
 | Gumbel-max sampling | Sort, then walk the running total | Sorting 151,936 values per token is slow on a GPU |
 | One service thread owns the engine | A lock around the engine | With a lock, requests would take turns instead of sharing a batch |
 | CPU backend kept simple and slow | Optimize it | Its only job is to be obviously right |
@@ -358,7 +369,7 @@ Memory is fetched in 32-byte sectors. Neighbouring reads share sectors. Scattere
 Moving a value directly between lanes' registers. Adding 32 values takes five shuffles and no memory access.
 
 **25. What does INT4 group quantization store?**
-A 4-bit code per weight and an FP16 scale per 32 weights: 4.5 bits per weight.
+A 4-bit code per weight, and an FP16 scale and base per 32 weights: 5 bits per weight.
 
 **26. Why groups and not one scale per matrix?**
 One large weight would make the steps coarse for everything. With groups, it affects only 31 neighbours.
@@ -378,7 +389,7 @@ They speed up arithmetic, not memory. With one row the kernel is waiting for wei
 Divide each row by its largest magnitude, multiply, then scale back. The product is linear in the row, so this is exact apart from rounding.
 
 **31. Why build a float out of bits in the INT4 kernel?**
-Integer-to-float conversion runs at a fraction of the normal instruction rate on this GPU. A shift, a logic operation and a subtraction all run at full rate, and give the exact value.
+Integer-to-float conversion runs at a fraction of the normal instruction rate on this GPU. A shift, a logic operation and a multiply-add all run at full rate, and the converted code is exact.
 
 **32. Batched output can differ slightly from single-request output in some modes. Why?**
 Floating-point addition is not associative. A different kernel adds in a different order and rounds differently. If two tokens are almost tied, that can flip the choice. With the same kernel for every batch size the results are identical, and the test checks exactly that.
@@ -416,5 +427,5 @@ For each one, **write down your prediction first**, then make the change and loo
 1. **Break causality.** In `src/cpu_ops.cpp`, in `attention`, change `visible = total - n + t + 1` to `visible = total`. Which tests fail, and does the first prompt in `test_reference` (a single token) fail too? Why does feeding tokens one at a time still give right answers?
 2. **Block size.** In `tests/test_engine.cpp`, change the batched engine's `block_size` from 4 to 32, and `num_blocks` so that the total number of positions stays the same. Will there be more or fewer preemptions? More or fewer shared tokens?
 3. **Budget.** In the same test, change `max_rows` from 40 to 8. How does the number of steps change? Does the output?
-4. **Coarser groups.** In `src/quantize.cpp`, change the number of trials from 12 to 1. How does the error printed by `test_cpu_ops` change? Why does trying smaller scales help?
+4. **No clipping.** In `src/quantize.cpp`, change the number of trials from 12 to 1. How does the error printed by `test_cpu_ops` change? Why does trying narrower ranges help?
 5. **Missing barrier.** In `kernels/attention.cu`, delete the last `__syncthreads()` in the tile loop. Will the emulator notice? What could go wrong on a real GPU even if it does not?

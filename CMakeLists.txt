@@ -92,6 +92,9 @@ if(TARGET pagedllm_cuda)
     target_link_libraries(${name} PRIVATE pagedllm_cuda)
   endforeach()
 
+  add_executable(pagedllm_calibrate src/calibrate.cpp)
+  target_link_libraries(pagedllm_calibrate PRIVATE pagedllm_cuda)
+
   if(PAGEDLLM_SERVER)
     # cpp-httplib: one MIT-licensed header, used only by the server.
     set(httplib_dir ${CMAKE_BINARY_DIR}/third_party/httplib)

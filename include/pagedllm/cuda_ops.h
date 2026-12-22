@@ -27,9 +27,9 @@ void gather_rows(const float* x, const int* index, int n, int d, float* y);
 void linear(const float* x, int n, int in, const half* w, const float* bias, int out, float* y);
 
 // The same with INT4 weights in the format of quantize.h. in must be a multiple of 32.
-void linear_int4(const float* x, int n, int in, const std::uint32_t* w, const half* scale,
+void linear_int4(const float* x, int n, int in, const std::uint32_t* w, const half2* params,
                  const float* bias, int out, float* y);
-void embed_int4(const int* tokens, int n, const std::uint32_t* w, const half* scale, int d, float* y);
+void embed_int4(const int* tokens, int n, const std::uint32_t* w, const half2* params, int d, float* y);
 
 // The same two products on tensor cores, meant for many rows at once. The
 // result is slightly less accurate because x is rounded to FP16.
@@ -40,8 +40,11 @@ struct TensorCoreScratch {
 bool tensor_core_shape_ok(int in, int out);  // both must be multiples of 32
 void linear_tensor_core(const float* x, int n, int in, const half* w, const float* bias, int out,
                         const TensorCoreScratch& scratch, float* y);
-void linear_int4_tensor_core(const float* x, int n, int in, const std::uint32_t* w, const half* scale,
+void linear_int4_tensor_core(const float* x, int n, int in, const std::uint32_t* w, const half2* params,
                              const float* bias, int out, const TensorCoreScratch& scratch, float* y);
+
+// sum[i] += x[r, i]^2 over the n rows. Used to measure input importance for INT4.
+void add_squares(const float* x, int n, int in, float* sum);
 
 void rms_norm(const float* x, int n, int d, const float* weight, float eps, float* y);
 
