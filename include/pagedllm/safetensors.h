@@ -19,6 +19,8 @@ struct TensorView {
   std::size_t numel() const;
   // Copies out as FP32. Throws for I64.
   std::vector<float> to_f32() const;
+  // Copies out as FP16 bits. Throws if a finite value does not fit.
+  std::vector<std::uint16_t> to_f16() const;
   // Copies out as int64. Throws for float types.
   std::vector<std::int64_t> to_i64() const;
 };
@@ -46,5 +48,6 @@ class SafeTensors {
 
 float bf16_to_f32(std::uint16_t v);
 float f16_to_f32(std::uint16_t v);
+std::uint16_t f32_to_f16(float v);  // rounds to nearest, ties to even
 
 }  // namespace pagedllm

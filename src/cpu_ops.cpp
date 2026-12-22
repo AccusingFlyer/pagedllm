@@ -4,6 +4,9 @@
 #include <cmath>
 #include <vector>
 
+#include "pagedllm/quantize.h"
+#include "pagedllm/sampling.h"
+
 namespace pagedllm::cpu {
 
 void axpy(float a, const float* x, float* y, std::size_t n) {
@@ -30,6 +33,17 @@ void linear(const float* x, std::size_t n, std::size_t in, const float* w, const
   for (std::size_t o = 0; o < out; ++o)
     for (std::size_t t = 0; t < n; ++t)
       y[t * out + o] = dot(x + t * in, w + o * in, in) + (bias ? bias[o] : 0.0f);
+}
+
+void linear_int4(const float* x, std::size_t n, std::size_t in, const std::uint32_t* w,
+                 const std::uint16_t* scale, const float* bias, std::size_t out, float* y) {
+#pragma omp parallel for schedule(static)
+  for (std::size_t o = 0; o < out; ++o) {
+    std::vector<float> row(in);
+    dequantize_row(w, scale, o, in, row.data());
+    for (std::size_t t = 0; t < n; ++t)
+      y[t * out + o] = dot(x + t * in, row.data(), in) + (bias ? bias[o] : 0.0f);
+  }
 }
 
 void rms_norm(const float* x, std::size_t n, std::size_t d, const float* weight, float eps,
@@ -92,8 +106,24 @@ void swiglu(const float* gate, const float* up, std::size_t n, float* h) {
   for (std::size_t i = 0; i < n; ++i) h[i] = gate[i] / (1.0f + std::exp(-gate[i])) * up[i];
 }
 
+float negative_log_likelihood(const float* x, std::size_t n, std::size_t target) {
+  const float top = *std::max_element(x, x + n);
+  double sum = 0;
+  for (std::size_t i = 0; i < n; ++i) sum += std::exp(static_cast<double>(x[i] - top));
+  return static_cast<float>(std::log(sum) - (x[target] - top));
+}
+
 std::size_t argmax(const float* x, std::size_t n) {
   return static_cast<std::size_t>(std::max_element(x, x + n) - x);
+}
+
+std::size_t sample(const float* x, std::size_t n, float temperature, std::uint64_t seed) {
+  if (temperature == 0) return argmax(x, n);
+  // Gumbel-max trick, see kernels/sample.cu.
+  std::vector<float> noisy(n);
+  for (std::size_t i = 0; i < n; ++i)
+    noisy[i] = x[i] / temperature - std::log(-std::log(uniform_at(seed, static_cast<std::uint32_t>(i))));
+  return argmax(noisy.data(), n);
 }
 
 }  // namespace pagedllm::cpu

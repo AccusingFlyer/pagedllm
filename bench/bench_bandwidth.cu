@@ -3,15 +3,14 @@
 //   tokens/s <= read bandwidth / bytes read per token
 //
 // Usage: bench_bandwidth [output.json]
-#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <exception>
 #include <string>
 #include <vector>
 
+#include "bench_util.h"
 #include "pagedllm/cuda_util.h"
 
 using pagedllm::cuda::DeviceBuffer;
@@ -42,25 +41,9 @@ __global__ void read_kernel(const float4* p, std::size_t n, float* sums) {
   sums[start] = s;
 }
 
-struct Stats {
-  double median, min, max;
-  std::vector<double> samples;
-};
-
-Stats summarize(std::vector<double> v) {
-  Stats s;
-  s.samples = v;
-  std::sort(v.begin(), v.end());
-  const std::size_t m = v.size() / 2;
-  s.median = v.size() % 2 ? v[m] : 0.5 * (v[m - 1] + v[m]);
-  s.min = v.front();
-  s.max = v.back();
-  return s;
-}
-
 // GB/s (1e9 bytes) over kRuns timed runs, after one untimed warm-up run.
 template <typename F>
-Stats measure(double bytes_per_pass, F pass) {
+std::vector<double> measure(double bytes_per_pass, F pass) {
   std::vector<double> gbps;
   for (int r = -1; r < kRuns; ++r) {
     CUDA_CHECK(cudaDeviceSynchronize());
@@ -70,22 +53,15 @@ Stats measure(double bytes_per_pass, F pass) {
     const std::chrono::duration<double> dt = std::chrono::steady_clock::now() - t0;
     if (r >= 0) gbps.push_back(bytes_per_pass * kPassesPerRun / dt.count() / 1e9);
   }
-  return summarize(std::move(gbps));
+  return gbps;
 }
 
-std::string env(const char* name) {
-  const char* v = std::getenv(name);
-  std::string out;
-  for (const char* c = v ? v : "unknown"; *c; ++c)
-    if (*c != '"' && *c != '\\' && static_cast<unsigned char>(*c) >= 0x20) out += *c;
-  return out;
-}
-
-void write_stats(std::FILE* f, const char* name, const Stats& s, const char* tail) {
+void write_stats(std::FILE* f, const char* name, const std::vector<double>& samples, const char* tail) {
+  const bench::Stats s = bench::summarize(samples);
   std::fprintf(f, "    \"%s\": {\"median\": %.3f, \"min\": %.3f, \"max\": %.3f, \"samples\": [",
                name, s.median, s.min, s.max);
-  for (std::size_t i = 0; i < s.samples.size(); ++i)
-    std::fprintf(f, "%s%.3f", i ? ", " : "", s.samples[i]);
+  for (std::size_t i = 0; i < samples.size(); ++i)
+    std::fprintf(f, "%s%.3f", i ? ", " : "", samples[i]);
   std::fprintf(f, "]}%s\n", tail);
 }
 
@@ -99,7 +75,7 @@ int run(const char* path) {
   fill_kernel<<<kBlocks, kThreads>>>(a.get(), n);
   CUDA_CHECK(cudaGetLastError());
 
-  const Stats read = measure(double(kBytes), [&] {
+  const std::vector<double> read = measure(double(kBytes), [&] {
     read_kernel<<<kBlocks, kThreads>>>(a.get(), n, sums.get());
     CUDA_CHECK(cudaGetLastError());
   });
@@ -114,12 +90,13 @@ int run(const char* path) {
   }
 
   // A copy reads and writes every byte, so it moves twice the buffer size.
-  const Stats copy = measure(2.0 * kBytes, [&] {
+  const std::vector<double> copy = measure(2.0 * kBytes, [&] {
     CUDA_CHECK(cudaMemcpyAsync(b.get(), a.get(), kBytes, cudaMemcpyDeviceToDevice));
   });
 
+  const bench::Stats r = bench::summarize(read), c = bench::summarize(copy);
   std::printf("%s  read %.1f GB/s [%.1f, %.1f]  copy (read+write) %.1f GB/s [%.1f, %.1f]\n",
-              prop.name, read.median, read.min, read.max, copy.median, copy.min, copy.max);
+              prop.name, r.median, r.min, r.max, c.median, c.min, c.max);
 
   if (path) {
     std::FILE* f = std::fopen(path, "w");
@@ -128,9 +105,9 @@ int run(const char* path) {
       return 1;
     }
     std::fprintf(f, "{\n  \"benchmark\": \"memory_bandwidth\",\n");
-    std::fprintf(f, "  \"commit\": \"%s\",\n", env("PAGEDLLM_COMMIT").c_str());
+    std::fprintf(f, "  \"commit\": \"%s\",\n", bench::env("PAGEDLLM_COMMIT").c_str());
     std::fprintf(f, "  \"gpu\": \"%s\",\n", prop.name);
-    std::fprintf(f, "  \"driver\": \"%s\",\n", env("PAGEDLLM_DRIVER").c_str());
+    std::fprintf(f, "  \"driver\": \"%s\",\n", bench::env("PAGEDLLM_DRIVER").c_str());
     std::fprintf(f, "  \"ecc_enabled\": %s,\n", prop.ECCEnabled ? "true" : "false");
     std::fprintf(f, "  \"buffer_bytes\": %zu,\n  \"passes_per_run\": %d,\n  \"runs\": %d,\n",
                  kBytes, kPassesPerRun, kRuns);

@@ -2,6 +2,7 @@
 // Reference math in plain C++. Every CUDA kernel is tested against these.
 // Matrices are row-major: x[n, d] is n rows of d values.
 #include <cstddef>
+#include <cstdint>
 
 namespace pagedllm::cpu {
 
@@ -13,6 +14,10 @@ float dot(const float* a, const float* b, std::size_t n);
 // y[n, out] = x[n, in] * w[out, in]^T + bias[out]. bias may be null.
 void linear(const float* x, std::size_t n, std::size_t in, const float* w, const float* bias,
             std::size_t out, float* y);
+
+// The same with INT4 weights, in the format described in quantize.h.
+void linear_int4(const float* x, std::size_t n, std::size_t in, const std::uint32_t* w,
+                 const std::uint16_t* scale, const float* bias, std::size_t out, float* y);
 
 // Each row of x[n, d] is divided by its root mean square, then scaled by weight[d].
 void rms_norm(const float* x, std::size_t n, std::size_t d, const float* weight, float eps,
@@ -35,7 +40,13 @@ void swiglu(const float* gate, const float* up, std::size_t n, float* h);
 
 void softmax(float* x, std::size_t n);
 
+// -log softmax(x)[target]: how surprised the model is by the token `target`.
+float negative_log_likelihood(const float* x, std::size_t n, std::size_t target);
+
 // Index of the largest value; the lowest index wins ties.
 std::size_t argmax(const float* x, std::size_t n);
+
+// Draws an index from softmax(x / temperature). Temperature 0 means argmax.
+std::size_t sample(const float* x, std::size_t n, float temperature, std::uint64_t seed);
 
 }  // namespace pagedllm::cpu

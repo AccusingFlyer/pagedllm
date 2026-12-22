@@ -41,6 +41,17 @@ static void test_half_precision() {
   CHECK(f16_to_f32(0x7BFF) == 65504, "f16 max");
   CHECK(f16_to_f32(0x0400) == std::ldexp(1.0f, -14), "f16 smallest normal");
   CHECK(f16_to_f32(0x0001) == std::ldexp(1.0f, -24), "f16 smallest subnormal");
+  int wrong = 0;
+  for (std::uint32_t h = 0; h < 0x7C00; ++h) {  // every finite FP16 value, and the midpoint after it
+    const auto v = static_cast<std::uint16_t>(h);
+    const float a = f16_to_f32(v), b = h == 0x7BFF ? 65536.0f : f16_to_f32(static_cast<std::uint16_t>(h + 1));
+    const float mid = a + (b - a) / 2;  // exact in FP32
+    wrong += f32_to_f16(a) != v || f32_to_f16(-a) != (v | 0x8000);
+    wrong += f32_to_f16(mid) != h + (h & 1);
+    wrong += f32_to_f16(std::nextafter(mid, 0.0f)) != v || f32_to_f16(std::nextafter(mid, 1e9f)) != h + 1;
+  }
+  CHECK(wrong == 0, "%d wrong FP32 to FP16 conversions", wrong);
+  CHECK(f32_to_f16(1e30f) == 0x7C00 && f32_to_f16(-INFINITY) == 0xFC00 && std::isnan(f16_to_f32(f32_to_f16(NAN))), "f32 specials");
   CHECK(std::isinf(f16_to_f32(0x7C00)) && std::isnan(f16_to_f32(0x7E00)), "f16 inf/nan");
 }
 
