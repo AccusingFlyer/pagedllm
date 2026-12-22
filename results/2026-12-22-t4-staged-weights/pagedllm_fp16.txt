@@ -1,0 +1,28 @@
+pagedllm_fp16 concurrency 1: 68.0 tok/s, ttft p50 80.2 ms, itl p50 14.19 p99 16.18 ms, 1.00 pieces/token
+Traceback (most recent call last):
+  File "/tmp/pagedllm/bench/bench_http.py", line 142, in <module>
+    asyncio.run(main())
+    ~~~~~~~~~~~^^^^^^^^
+  File "/usr/lib/python3.13/asyncio/runners.py", line 196, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "/usr/lib/python3.13/asyncio/runners.py", line 119, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/usr/lib/python3.13/asyncio/base_events.py", line 726, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "/tmp/pagedllm/bench/bench_http.py", line 114, in main
+    runs = [await run(args, url.hostname, url.port, c, rng) for _ in range(args.runs)]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/pagedllm/bench/bench_http.py", line 75, in run
+    await asyncio.gather(*(worker() for _ in range(concurrency)))
+  File "/tmp/pagedllm/bench/bench_http.py", line 72, in worker
+    results.append(await request(host, port, body))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/pagedllm/bench/bench_http.py", line 50, in request
+    event = json.loads(line[6:])
+  File "/usr/lib/python3.13/json/__init__.py", line 347, in loads
+    s = s.decode(detect_encoding(s), 'surrogatepass')
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xba in position 138: invalid start byte
+listening on http://127.0.0.1:8000

@@ -1,0 +1,126 @@
+{
+  "commit": "72b758c6d69df6e718540be928a93ed5cb7dc1e8",
+  "started_utc": "2026-12-22T17:50:53Z",
+  "finished_utc": "2026-12-22T18:07:10Z",
+  "gpus": [
+    "Tesla T4"
+  ],
+  "driver": "580.82.07",
+  "all_passed": false,
+  "steps": [
+    {
+      "step": "check_gpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "0"
+    },
+    {
+      "step": "tools",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "1"
+    },
+    {
+      "step": "build",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "74"
+    },
+    {
+      "step": "test_cpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "1"
+    },
+    {
+      "step": "test_gpu",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "4"
+    },
+    {
+      "step": "bench_bandwidth",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "1"
+    },
+    {
+      "step": "bench_kernels",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "19"
+    },
+    {
+      "step": "download",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "64"
+    },
+    {
+      "step": "tokenizer",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "11"
+    },
+    {
+      "step": "make_reference",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "86"
+    },
+    {
+      "step": "reference_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "9"
+    },
+    {
+      "step": "reference_tensor_core",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "10"
+    },
+    {
+      "step": "engine_1.5b_fp16",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "81"
+    },
+    {
+      "step": "engine_1.5b_int4all",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "166"
+    },
+    {
+      "step": "engine_1.5b_fp16_rows128",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "43"
+    },
+    {
+      "step": "pagedllm_fp16",
+      "status": "FAIL",
+      "exit_code": "1",
+      "seconds": "82"
+    },
+    {
+      "step": "calibrate",
+      "status": "PASS",
+      "exit_code": "0",
+      "seconds": "166"
+    },
+    {
+      "step": "pagedllm_int4",
+      "status": "FAIL",
+      "exit_code": "1",
+      "seconds": "158"
+    },
+    {
+      "step": "install_vllm",
+      "status": "FAIL",
+      "exit_code": "1",
+      "seconds": "0"
+    }
+  ]
+}
