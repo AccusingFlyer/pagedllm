@@ -81,6 +81,11 @@ static void test_safetensors() {
     write(bad, data);
     CHECK(throws([&] { SafeTensors st(path); }), "accepted %s", bad);
   }
+  write_safetensors(path, {{"a", {1, 2, 3}}, {"b", {-4}}});
+  {
+    const SafeTensors st(path);
+    CHECK((st.at("a").to_f32() == std::vector<float>{1, 2, 3} && st.at("b").to_f32() == std::vector<float>{-4}), "written file");
+  }
   write("{}", "", 100);
   CHECK(throws([&] { SafeTensors st(path); }), "accepted a header longer than the file");
   ::unlink(path.c_str());

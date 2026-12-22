@@ -62,18 +62,19 @@ int run(const char* path) {
   const auto x = filled(std::size_t(max_n) * in, 0.5f);
   DeviceBuffer<float> y(std::size_t(max_n) * out), peak(max_n);
   DeviceBuffer<half> scaled(std::size_t(max_n) * in);
-  DeviceBuffer<half> fp16(weights), scales(weights / 32);
+  DeviceBuffer<half2> params(weights / 32);
+  DeviceBuffer<half> fp16(weights);
   DeviceBuffer<std::uint32_t> codes(weights / 8);
   CUDA_CHECK(cudaMemset(fp16.get(), 0, fp16.size() * 2));
-  CUDA_CHECK(cudaMemset(scales.get(), 0, scales.size() * 2));
+  CUDA_CHECK(cudaMemset(params.get(), 0, params.size() * 4));
   CUDA_CHECK(cudaMemset(codes.get(), 0x88, codes.size() * 4));
   const cuda::TensorCoreScratch scratch{scaled.get(), peak.get()};
   for (const int n : {1, 2, 4, 8, 16, 32, 64, 128, 256, 512}) {
-    const double flops = 2.0 * n * double(weights), b16 = weights * 2.0, b4 = weights * 4.5 / 8;
+    const double flops = 2.0 * n * double(weights), b16 = weights * 2.0, b4 = weights * 5.0 / 8;
     add("fp16", "8960x1536", n, measure([&] { cuda::linear(x.get(), n, in, fp16.get(), nullptr, out, y.get()); }), flops, b16);
     add("fp16_tensor_core", "8960x1536", n, measure([&] { cuda::linear_tensor_core(x.get(), n, in, fp16.get(), nullptr, out, scratch, y.get()); }), flops, b16);
-    add("int4", "8960x1536", n, measure([&] { cuda::linear_int4(x.get(), n, in, codes.get(), scales.get(), nullptr, out, y.get()); }), flops, b4);
-    add("int4_tensor_core", "8960x1536", n, measure([&] { cuda::linear_int4_tensor_core(x.get(), n, in, codes.get(), scales.get(), nullptr, out, scratch, y.get()); }), flops, b4);
+    add("int4", "8960x1536", n, measure([&] { cuda::linear_int4(x.get(), n, in, codes.get(), params.get(), nullptr, out, y.get()); }), flops, b4);
+    add("int4_tensor_core", "8960x1536", n, measure([&] { cuda::linear_int4_tensor_core(x.get(), n, in, codes.get(), params.get(), nullptr, out, scratch, y.get()); }), flops, b4);
   }
 
   // Attention with every row at the end of its own sequence, as in decoding.

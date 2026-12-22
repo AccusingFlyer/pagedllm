@@ -17,7 +17,7 @@ void linear(const float* x, std::size_t n, std::size_t in, const float* w, const
 
 // The same with INT4 weights, in the format described in quantize.h.
 void linear_int4(const float* x, std::size_t n, std::size_t in, const std::uint32_t* w,
-                 const std::uint16_t* scale, const float* bias, std::size_t out, float* y);
+                 const std::uint16_t* params, const float* bias, std::size_t out, float* y);
 
 // Each row of x[n, d] is divided by its root mean square, then scaled by weight[d].
 void rms_norm(const float* x, std::size_t n, std::size_t d, const float* weight, float eps,

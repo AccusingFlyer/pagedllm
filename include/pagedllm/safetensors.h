@@ -46,6 +46,9 @@ class SafeTensors {
   std::map<std::string, TensorView> tensors_;
 };
 
+// Writes one-dimensional FP32 tensors to a new file.
+void write_safetensors(const std::string& path, const std::map<std::string, std::vector<float>>& tensors);
+
 float bf16_to_f32(std::uint16_t v);
 float f16_to_f32(std::uint16_t v);
 std::uint16_t f32_to_f16(float v);  // rounds to nearest, ties to even

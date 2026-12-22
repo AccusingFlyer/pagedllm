@@ -42,6 +42,17 @@ __global__ void kv_store_kernel(const float* x, int width, const int* slot, half
   for (int i = threadIdx.x; i < width; i += blockDim.x) out[i] = __float2half(row[i]);
 }
 
+__global__ void add_squares_kernel(const float* x, int n, int in, float* sum) {
+  const int i = element_index();
+  if (i >= in) return;
+  float s = 0;
+  for (int r = 0; r < n; ++r) {
+    const float v = x[static_cast<std::size_t>(r) * in + i];
+    s += v * v;
+  }
+  sum[i] += s;
+}
+
 // One block per row: sum the squares, then scale.
 __global__ void rms_norm_kernel(const float* x, int d, const float* weight, float eps, float* y) {
   __shared__ float warp_sums[kThreads / 32];
@@ -89,6 +100,9 @@ void gather_rows(const float* x, const int* index, int n, int d, float* y) {
 }
 void kv_store(const float* x, int n, int width, const int* slot, half* pool) {
   if (n) LAUNCH(n, kThreads, kv_store_kernel, x, width, slot, pool);
+}
+void add_squares(const float* x, int n, int in, float* sum) {
+  if (n) LAUNCH(div_up(in, kThreads), kThreads, add_squares_kernel, x, n, in, sum);
 }
 void rms_norm(const float* x, int n, int d, const float* weight, float eps, float* y) {
   if (n) LAUNCH(n, kThreads, rms_norm_kernel, x, d, weight, eps, y);

@@ -34,6 +34,10 @@ struct CudaModelOptions {
   bool grouped_attention = false;  // load keys and values once per group of query heads
 };
 
+// Where calibrate() results belong inside a model folder. If the file is there,
+// INT4 quantization uses it (see quantize_int4).
+constexpr char kImportanceFile[] = "importance.safetensors";
+
 // Qwen2 on the GPU with FP16 or INT4 weights and a paged FP16 KV cache. Deciding which
 // blocks belong to which sequence is the caller's job.
 class CudaModel {
@@ -57,6 +61,12 @@ class CudaModel {
   std::size_t decode_bytes() const;         // weights read from memory to produce one token
   std::size_t device_bytes_in_use() const;  // all GPU memory in use, by any process
   std::string device_name() const;
+
+  bool calibrated() const;  // INT4 weights were quantized with measured importance
+
+  // Measures the mean square of every matrix input over the given steps, by
+  // matrix name. Run it at FP16 on ordinary text.
+  std::map<std::string, std::vector<float>> calibrate(const std::vector<StepInput>& steps);
 
   // Kernel timing. While on, step() waits for the GPU and is a little slower.
   void set_profiling(bool on);

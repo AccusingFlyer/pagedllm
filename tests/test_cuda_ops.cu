@@ -109,6 +109,18 @@ static void test_rows() {
   }
 }
 
+static void test_add_squares() {
+  const int n = 5, in = 300;
+  const Vec x = random_vec(n * in), start = random_vec(in);
+  const auto dx = to_gpu(x);
+  auto sum = to_gpu(start);
+  cuda::add_squares(dx.get(), n, in, sum.get());
+  Vec want = start;
+  for (int r = 0; r < n; ++r)
+    for (int i = 0; i < in; ++i) want[i] += x[r * in + i] * x[r * in + i];
+  near("add_squares", to_cpu(sum), want, 1e-6f);
+}
+
 static void test_linear() {
   struct Case { int n, in, out; bool bias; };
   const std::vector<Case> cases{{1, 48, 5, true}, {1, 896, 4864, false}, {2, 128, 33, true}, {7, 132, 64, false},
@@ -134,16 +146,17 @@ static void test_linear_int4() {
   for (const Case& c : cases) {
     const Vec x = random_vec(std::size_t(c.n) * c.in), bias = random_vec(c.out, 10);
     Vec w = random_vec(std::size_t(c.in) * c.out, 0.05f);
-    std::fill(w.begin(), w.begin() + 32, 0.0f);  // an all-zero group
+    std::fill(w.begin(), w.begin() + 32, 0.0f);     // an all-zero group
+    std::fill(w.end() - 32, w.end(), 0.25f);        // and a constant one
     const Int4Matrix m = quantize_int4(w, c.out, c.in);
     const auto dx = to_gpu(x), db = to_gpu(bias);
     const auto codes = to_gpu(m.codes);
-    DeviceBuffer<half> scales(m.scales.size());
-    scales.upload(reinterpret_cast<const half*>(m.scales.data()));
+    DeviceBuffer<half2> params(m.params.size() / 2);
+    params.upload(reinterpret_cast<const half2*>(m.params.data()));
     DeviceBuffer<float> y(std::size_t(c.n) * c.out);
-    cuda::linear_int4(dx.get(), c.n, c.in, codes.get(), scales.get(), c.bias ? db.get() : nullptr, c.out, y.get());
+    cuda::linear_int4(dx.get(), c.n, c.in, codes.get(), params.get(), c.bias ? db.get() : nullptr, c.out, y.get());
     Vec want(y.size());
-    cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.scales.data(), c.bias ? bias.data() : nullptr, c.out, want.data());
+    cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.params.data(), c.bias ? bias.data() : nullptr, c.out, want.data());
     char name[64];
     std::snprintf(name, sizeof name, "linear_int4 n=%d %dx%d", c.n, c.out, c.in);
     near(name, to_cpu(y), want, 2e-6f);
@@ -151,10 +164,10 @@ static void test_linear_int4() {
     const std::vector<int> pick{c.out - 1, 0, 2};
     const auto dp = to_gpu(pick);
     DeviceBuffer<float> rows(3 * std::size_t(c.in));
-    cuda::embed_int4(dp.get(), 3, codes.get(), scales.get(), c.in, rows.get());
+    cuda::embed_int4(dp.get(), 3, codes.get(), params.get(), c.in, rows.get());
     Vec row_ref(rows.size());
-    for (int r = 0; r < 3; ++r) dequantize_row(m.codes.data(), m.scales.data(), pick[r], c.in, &row_ref[r * std::size_t(c.in)]);
-    near("embed_int4", to_cpu(rows), row_ref, 0);
+    for (int r = 0; r < 3; ++r) dequantize_row(m.codes.data(), m.params.data(), pick[r], c.in, &row_ref[r * std::size_t(c.in)]);
+    near("embed_int4", to_cpu(rows), row_ref, 1e-6f);
   }
 }
 
@@ -171,8 +184,8 @@ static void test_tensor_core() {
     const auto dx = to_gpu(x), db = to_gpu(bias);
     const auto dw = to_gpu_f16(w);
     const auto codes = to_gpu(m.codes);
-    DeviceBuffer<half> scales(m.scales.size());
-    scales.upload(reinterpret_cast<const half*>(m.scales.data()));
+    DeviceBuffer<half2> params(m.params.size() / 2);
+    params.upload(reinterpret_cast<const half2*>(m.params.data()));
     DeviceBuffer<half> sx(std::size_t(c.n + 31) / 32 * 32 * c.in);
     DeviceBuffer<float> peak(c.n), y(std::size_t(c.n) * c.out);
     const float* b = c.bias ? bias.data() : nullptr;
@@ -185,8 +198,8 @@ static void test_tensor_core() {
     std::snprintf(name, sizeof name, "tensor core n=%d %dx%d", c.n, c.out, c.in);
     near(name, to_cpu(y), want, 5e-4f);
 
-    cuda::linear_int4_tensor_core(dx.get(), c.n, c.in, codes.get(), scales.get(), gb, c.out, {sx.get(), peak.get()}, y.get());
-    cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.scales.data(), b, c.out, want.data());
+    cuda::linear_int4_tensor_core(dx.get(), c.n, c.in, codes.get(), params.get(), gb, c.out, {sx.get(), peak.get()}, y.get());
+    cpu::linear_int4(x.data(), c.n, c.in, m.codes.data(), m.params.data(), b, c.out, want.data());
     std::snprintf(name, sizeof name, "tensor core int4 n=%d %dx%d", c.n, c.out, c.in);
     near(name, to_cpu(y), want, 5e-4f);
   }
@@ -306,6 +319,7 @@ int main() {
   try {
     test_elementwise();
     test_rows();
+    test_add_squares();
     test_linear();
     test_linear_int4();
     test_tensor_core();

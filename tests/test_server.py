@@ -5,6 +5,7 @@
 import concurrent.futures
 import http.client
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -39,9 +40,13 @@ def stream(path, body):
 
 server = subprocess.Popen(
     [binary, "--model", model, "--port", str(port), "--max-sequences", "4", "--max-length", "96", "--num-blocks", "12"],
-    stdout=subprocess.PIPE, text=True)
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 try:
-    assert "listening" in server.stdout.readline()
+    if "listening" not in server.stdout.readline():
+        error = server.stderr.read()
+        print(error)
+        skip = "no CUDA GPU" in error and os.environ.get("PAGEDLLM_REQUIRE_GPU") != "1"
+        sys.exit(77 if skip else 1)
     assert call("/health")[0] == 200
     assert json.loads(call("/v1/models")[1])["data"][0]["id"] == "tied"
 

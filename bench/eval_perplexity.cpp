@@ -50,17 +50,17 @@ static int run(int argc, char** argv) {
     }
   }
   const double ppl = std::exp(sum / double(count));
-  std::printf("%s: perplexity %.4f over %zu tokens, weights %.3f GB\n", precision.c_str(), ppl, count, double(model.weight_bytes()) / 1e9);
+  std::printf("%s%s: perplexity %.4f over %zu tokens, weights %.3f GB\n", precision.c_str(), model.calibrated() ? " (calibrated)" : "", ppl, count, double(model.weight_bytes()) / 1e9);
   if (argc > 5) {
     std::string name = argv[1];
     name = name.substr(name.find_last_of('/', name.size() - 2) + 1);
     std::FILE* f = bench::open_output(argv[5]);
     std::fprintf(f,
                  "{\n  \"benchmark\": \"perplexity\",\n  \"commit\": \"%s\",\n  \"gpu\": \"%s\",\n  \"driver\": \"%s\",\n"
-                 "  \"model\": \"%s\",\n  \"precision\": \"%s\",\n  \"tensor_core_rows\": %d,\n  \"dataset\": \"wikitext-2-raw-v1 test\",\n"
+                 "  \"model\": \"%s\",\n  \"precision\": \"%s\",\n  \"calibrated\": %s,\n  \"tensor_core_rows\": %d,\n  \"dataset\": \"wikitext-2-raw-v1 test\",\n"
                  "  \"window\": %d,\n  \"windows\": %d,\n  \"scored_tokens\": %zu,\n  \"perplexity\": %.6f,\n  \"weight_bytes\": %zu\n}\n",
                  bench::env("PAGEDLLM_COMMIT").c_str(), model.device_name().c_str(), bench::env("PAGEDLLM_DRIVER").c_str(), name.c_str(),
-                 precision.c_str(), o.tensor_core_rows, window, windows, count, ppl, model.weight_bytes());
+                 precision.c_str(), model.calibrated() ? "true" : "false", o.tensor_core_rows, window, windows, count, ppl, model.weight_bytes());
     std::fclose(f);
   }
   return 0;

@@ -21,8 +21,8 @@ if [ -n "${bw:-}" ] && step download 300 bash -c download; then
 
   engine() {  # engine NAME MODEL PRECISION TENSOR_CORE_ROWS [EXTRA OPTIONS]
     local name="$1" model="$2" precision="$3" rows="$4"; shift 4
-    step "engine_$name" 240 "$BUILD/bench_engine" --model "$model" --precision "$precision" --tensor-core-rows "$rows" \
-      --concurrency 1,8,32 --prompt 128 --output 128 --runs 3 --bandwidth "$bw" --profile --out "$RES/engine_$name.json" "$@"
+    step "engine_$name" 300 "$BUILD/bench_engine" --model "$model" --precision "$precision" --tensor-core-rows "$rows" \
+      --concurrency 1,8,32 --prompt 64 --output 64 --runs 3 --bandwidth "$bw" --profile --out "$RES/engine_$name.json" "$@"
   }
   engine 1.5b_fp16 "$LARGE" fp16 0
   engine 1.5b_fp16_tc "$LARGE" fp16 8
@@ -30,10 +30,20 @@ if [ -n "${bw:-}" ] && step download 300 bash -c download; then
   engine 1.5b_int4 "$LARGE" int4 0
   engine 1.5b_int4all_tc "$LARGE" int4-all 8 --grouped-attention
 
-  if step make_tokens 120 python3 "$REPO/tools/make_tokens.py" "$SMALL" /tmp/tokens.safetensors; then
-    for p in fp16 int4 int4-all; do
-      step "ppl_0.5b_$p" 180 "$BUILD/eval_perplexity" "$SMALL" /tmp/tokens.safetensors "$p" 64 "$RES/ppl_0.5b_$p.json" 8
-      step "ppl_1.5b_$p" 240 "$BUILD/eval_perplexity" "$LARGE" /tmp/tokens.safetensors "$p" 64 "$RES/ppl_1.5b_$p.json" 8
+  ppl() {  # ppl NAME MODEL PRECISION
+    step "ppl_$1" 180 "$BUILD/eval_perplexity" "$2" /tmp/test.safetensors "$3" 64 "$RES/ppl_$1.json" 8
+  }
+  rm -f "$SMALL/importance.safetensors" "$LARGE/importance.safetensors"
+  if step make_tokens 240 bash -c 'for s in test train; do python3 "$REPO/tools/make_tokens.py" "$SMALL" /tmp/$s.safetensors $s || exit 1; done'; then
+    ppl 0.5b_fp16 "$SMALL" fp16
+    ppl 1.5b_fp16 "$LARGE" fp16
+    ppl 0.5b_int4_uncalibrated "$SMALL" int4
+    ppl 1.5b_int4_uncalibrated "$LARGE" int4
+    for size in 0.5b 1.5b; do
+      [ "$size" = 0.5b ] && dir="$SMALL" || dir="$LARGE"
+      step "calibrate_$size" 180 "$BUILD/pagedllm_calibrate" "$dir" /tmp/train.safetensors 64 || continue
+      ppl "${size}_int4" "$dir" int4
+      ppl "${size}_int4-all" "$dir" int4-all
     done
   fi
 fi

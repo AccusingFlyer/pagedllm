@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <functional>
 #include <stdexcept>
 #include <utility>
@@ -70,41 +71,44 @@ class StagedArray {
 
 // A weight matrix [out, in] in either format. Unused buffers are empty.
 struct Matrix {
+  std::string name;
   int out, in;
   DeviceBuffer<half> fp16;
   DeviceBuffer<std::uint32_t> codes;
-  DeviceBuffer<half> scales;
+  DeviceBuffer<half2> params;
 
-  Matrix(const TensorView& t, bool int4)
-      : out(static_cast<int>(t.shape[0])), in(static_cast<int>(t.shape[1])), fp16(0), codes(0), scales(0) {
+  DeviceBuffer<float> squares;  // while calibrating: sum of squares of each input
+
+  Matrix(std::string name_, const TensorView& t, bool int4, const std::vector<float>* importance)
+      : name(std::move(name_)), out(static_cast<int>(t.shape[0])), in(static_cast<int>(t.shape[1])), fp16(0), codes(0), params(0), squares(0) {
     if (!int4) {
       fp16 = upload_f16(t);
       return;
     }
-    const Int4Matrix m = quantize_int4(t.to_f32(), t.shape[0], t.shape[1]);
+    const Int4Matrix m = quantize_int4(t.to_f32(), t.shape[0], t.shape[1], importance);
     codes = DeviceBuffer<std::uint32_t>(m.codes.size());
     codes.upload(m.codes.data());
-    scales = DeviceBuffer<half>(m.scales.size());
-    scales.upload(reinterpret_cast<const half*>(m.scales.data()));
+    params = DeviceBuffer<half2>(m.params.size() / 2);
+    params.upload(reinterpret_cast<const half2*>(m.params.data()));
   }
-  std::size_t bytes() const { return fp16.size() * 2 + codes.size() * 4 + scales.size() * 2; }
+  std::size_t bytes() const { return fp16.size() * 2 + codes.size() * 4 + params.size() * 4; }
 
   void multiply(const float* x, int n, const float* bias, float* y, const cuda::TensorCoreScratch* scratch) const {
     if (scratch && cuda::tensor_core_shape_ok(in, out)) {
       if (codes.size()) {
-        cuda::linear_int4_tensor_core(x, n, in, codes.get(), scales.get(), bias, out, *scratch, y);
+        cuda::linear_int4_tensor_core(x, n, in, codes.get(), params.get(), bias, out, *scratch, y);
       } else {
         cuda::linear_tensor_core(x, n, in, fp16.get(), bias, out, *scratch, y);
       }
     } else if (codes.size()) {
-      cuda::linear_int4(x, n, in, codes.get(), scales.get(), bias, out, y);
+      cuda::linear_int4(x, n, in, codes.get(), params.get(), bias, out, y);
     } else {
       cuda::linear(x, n, in, fp16.get(), bias, out, y);
     }
   }
   void pick_rows(const int* tokens, int n, float* y) const {
     if (codes.size()) {
-      cuda::embed_int4(tokens, n, codes.get(), scales.get(), in, y);
+      cuda::embed_int4(tokens, n, codes.get(), params.get(), in, y);
     } else {
       cuda::embed(tokens, n, fp16.get(), in, y);
     }
@@ -159,6 +163,8 @@ struct CudaModel::Impl {
   StagedArray<float> temperature;
   StagedArray<std::uint64_t> seed;
 
+  bool calibrated = false;
+  bool calibrating = false;
   bool profiling = false;
   std::vector<Timer> timers;
   std::map<std::string, double> profile;
@@ -215,9 +221,17 @@ struct CudaModel::Impl {
       if (t.shape != shape) throw std::runtime_error(name + ": shape does not match config.json");
       return t;
     };
+    std::unique_ptr<SafeTensors> measured;
+    const std::string importance_path = dir + "/" + kImportanceFile;
+    if (opt.precision != Precision::FP16 && std::ifstream(importance_path).good()) {
+      measured = std::make_unique<SafeTensors>(importance_path);
+      calibrated = true;
+    }
     bool int4 = opt.precision == Precision::INT4_ALL;
     const auto matrix = [&](const std::string& name, std::size_t rows, std::size_t cols) {
-      Matrix m(tensor(name + ".weight", {rows, cols}), int4);
+      std::vector<float> importance;
+      if (int4 && measured) importance = measured->at(name).to_f32();
+      Matrix m(name, tensor(name + ".weight", {rows, cols}), int4, importance.empty() ? nullptr : &importance);
       weight_bytes += m.bytes();
       return m;
     };
@@ -278,6 +292,7 @@ struct CudaModel::Impl {
   }
 
   void matmul(const char* name, const Matrix& m, const float* in, int n, const float* bias, float* y) {
+    if (calibrating) cuda::add_squares(in, n, m.in, m.squares.get());
     const cuda::TensorCoreScratch scratch{scaled.get(), peak.get()};
     const bool tensor_cores = opt.tensor_core_rows > 0 && n >= opt.tensor_core_rows;
     op(name, [&] { m.multiply(in, n, bias, y, tensor_cores ? &scratch : nullptr); });
@@ -362,6 +377,14 @@ struct CudaModel::Impl {
     finish();
   }
 
+  template <typename F>
+  void each_matrix(F&& f) {
+    for (Matrix& m : embedding) f(m);
+    for (Matrix& m : lm_head) f(m);
+    for (Layer& l : layers)
+      for (Matrix* m : {&l.q, &l.k, &l.v, &l.o, &l.gate, &l.up, &l.down}) f(*m);
+  }
+
   // Logits of output rows [first, first + count) into the logits buffer.
   void output_layer(const int* rows, int first, int count) {
     op("norm", [&] {
@@ -422,6 +445,31 @@ std::vector<float> CudaModel::nll(const StepInput& in, const std::vector<int>& t
   return result;
 }
 
+std::map<std::string, std::vector<float>> CudaModel::calibrate(const std::vector<StepInput>& steps) {
+  Impl& m = *impl_;
+  m.each_matrix([](Matrix& w) {
+    w.squares = DeviceBuffer<float>(w.in);
+    w.squares.upload(std::vector<float>(w.in, 0.0f).data());
+  });
+  m.calibrating = true;
+  std::size_t rows = 0;
+  for (const StepInput& in : steps) {
+    m.each_output_chunk(in, [](std::size_t, int) {});
+    rows += in.token.size();
+  }
+  m.calibrating = false;
+  std::map<std::string, std::vector<float>> result;
+  m.each_matrix([&](Matrix& w) {
+    std::vector<float> mean(w.in);
+    w.squares.download(mean.data());
+    for (float& v : mean) v /= static_cast<float>(rows);
+    result[w.name] = std::move(mean);
+    w.squares = DeviceBuffer<float>(0);
+  });
+  return result;
+}
+
+bool CudaModel::calibrated() const { return impl_->calibrated; }
 const ModelConfig& CudaModel::config() const { return impl_->config; }
 const CudaModelOptions& CudaModel::options() const { return impl_->opt; }
 int CudaModel::max_blocks() const { return impl_->max_blocks; }

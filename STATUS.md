@@ -18,6 +18,8 @@
 - CPU engine (`src/cpu_model.cpp`), matching Hugging Face on 0.5B and 1.5B.
 - Scheduler and block manager: 3,000 randomized runs with preemption, prefix sharing and cancellation, no leaked blocks.
 - Tokenizer: identical to Hugging Face on 20,005 random Unicode texts.
+- INT4 with calibration. A CPU experiment on 0.5B put the perplexity increase at 7.5%, down from 16.4% for the first format.
+- FP16 kernels on real 0.5B weights in emulation: logits within 0.03 of Hugging Face, same greedy tokens, on two short prompts.
 - HTTP server, on the emulator with a tiny model.
 - GPU loop on Colab (`kaggle/colab.ipynb`).
 - Measured T4 read bandwidth: 269.4 GB/s median. This is the ceiling for decode speed.
@@ -26,7 +28,7 @@
 1. Read `results.zip` from the next run: `test_gpu`, the two `reference_*` steps, `kernels.json`, `engine_*.json`, `ppl_*.json`.
 2. Tighten the 0.5 logit tolerance in `kaggle/steps.sh` to what was measured.
 3. Pick `tensor_core_rows` and grouped or plain attention from `kernels.json`, update `TUNED` in `kaggle/steps_common.sh`, and find the milestone 5 bottleneck in the `kernel_ms` profiles.
-4. For milestone 6, point `kaggle/steps.sh` at `steps_compare.sh` for one run of an hour or more.
+4. For milestone 6, point `kaggle/steps.sh` at `steps_compare.sh` for one run of up to three hours.
 
 ## Waiting on the owner
 - One Colab run (same link as before, **Runtime > Run all**), then `results.zip`.

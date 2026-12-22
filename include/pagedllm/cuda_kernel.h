@@ -54,4 +54,24 @@ __device__ __forceinline__ float4 load_half4(const half* p) {
   return make_float4(a.x, a.y, b.x, b.y);
 }
 
+// Turns the 4-bit codes of one group back into weights (format in quantize.h).
+//
+// Integer-to-float conversion runs at a fraction of full speed on this GPU, so
+// the float is built from bits. The code goes into the top fraction bits of
+// 1.0f, which gives exactly v = 1 + code / 16. Then
+//   weight = base + scale * code / 16 = scale * v + (base - scale).
+struct GroupLine {
+  float scale, offset;
+  __device__ __forceinline__ explicit GroupLine(half2 params) {
+    const float2 p = __half22float2(params);
+    scale = p.x;
+    offset = p.y - p.x;
+  }
+  __device__ __forceinline__ float weight(unsigned word, int j) const {
+    const int shift = 19 - 4 * j;
+    const unsigned bits = shift >= 0 ? word << shift : word >> -shift;
+    return madd(scale, __uint_as_float((bits & 0x00780000u) | 0x3F800000u), offset);
+  }
+};
+
 }  // namespace pagedllm::cuda

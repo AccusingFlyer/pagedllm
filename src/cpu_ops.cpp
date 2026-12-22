@@ -36,11 +36,11 @@ void linear(const float* x, std::size_t n, std::size_t in, const float* w, const
 }
 
 void linear_int4(const float* x, std::size_t n, std::size_t in, const std::uint32_t* w,
-                 const std::uint16_t* scale, const float* bias, std::size_t out, float* y) {
+                 const std::uint16_t* params, const float* bias, std::size_t out, float* y) {
 #pragma omp parallel for schedule(static)
   for (std::size_t o = 0; o < out; ++o) {
     std::vector<float> row(in);
-    dequantize_row(w, scale, o, in, row.data());
+    dequantize_row(w, params, o, in, row.data());
     for (std::size_t t = 0; t < n; ++t)
       y[t * out + o] = dot(x + t * in, row.data(), in) + (bias ? bias[o] : 0.0f);
   }

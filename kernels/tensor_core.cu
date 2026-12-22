@@ -97,7 +97,7 @@ __global__ void fp16_kernel(const half* __restrict__ x, const float* __restrict_
 // own rows.
 template <int kRowTiles>
 __global__ void int4_kernel(const half* __restrict__ x, const float* __restrict__ peak, int n, int in,
-                            const unsigned* __restrict__ codes, const half* __restrict__ scales,
+                            const unsigned* __restrict__ codes, const half2* __restrict__ params,
                             const float* __restrict__ bias, int out, float* __restrict__ y) {
   constexpr int kRows = kRowTiles * 16;
   __shared__ __align__(32) half patch[kColumns * kDepth];
@@ -113,11 +113,10 @@ __global__ void int4_kernel(const half* __restrict__ x, const float* __restrict_
     for (int c = 0; c < 2; ++c) wmma::fill_fragment(acc[r][c], 0.0f);
   for (int k0 = 0; k0 < in; k0 += kDepth) {
     const unsigned packed = codes[o * (in / 8) + k0 / 8 + word];
-    const float scale = __half2float(scales[o * (in / 32) + k0 / 32]) * (1.0f / 16);
+    const GroupLine line(params[o * (in / 32) + k0 / 32]);
 #pragma unroll
     for (int j = 0; j < 8; ++j)
-      patch[column * kDepth + word * 8 + j] =
-          __float2half(scale * static_cast<float>(static_cast<int>((packed >> (4 * j)) & 15) - 8));
+      patch[column * kDepth + word * 8 + j] = __float2half(line.weight(packed, j));
     __syncthreads();
     if (first_row < n) {
       for (int k = 0; k < kDepth; k += 16) {
@@ -156,16 +155,16 @@ void linear_tensor_core(const float* x, int n, int in, const half* w, const floa
   }
 }
 
-void linear_int4_tensor_core(const float* x, int n, int in, const std::uint32_t* codes, const half* scales,
+void linear_int4_tensor_core(const float* x, int n, int in, const std::uint32_t* codes, const half2* params,
                              const float* bias, int out, const TensorCoreScratch& s, float* y) {
   if (!tensor_core_shape_ok(in, out)) throw std::invalid_argument("linear_int4_tensor_core: sizes must be multiples of 32");
   if (n == 0) return;
   scale_rows(x, n, in, s);
   const unsigned columns = out / kColumns;
   if (n <= 16 * kWarps) {
-    LAUNCH(columns, kThreads, int4_kernel<1>, s.x, s.peak, n, in, codes, scales, bias, out, y);
+    LAUNCH(columns, kThreads, int4_kernel<1>, s.x, s.peak, n, in, codes, params, bias, out, y);
   } else {
-    LAUNCH(dim3(columns, div_up(n, 32 * kWarps)), kThreads, int4_kernel<2>, s.x, s.peak, n, in, codes, scales, bias, out, y);
+    LAUNCH(dim3(columns, div_up(n, 32 * kWarps)), kThreads, int4_kernel<2>, s.x, s.peak, n, in, codes, params, bias, out, y);
   }
 }
 
